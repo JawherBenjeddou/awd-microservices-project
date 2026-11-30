@@ -5,19 +5,37 @@
 Eureka is the phone book of the platform. Every microservice registers itself at startup
 (name, IP, port) and sends a heartbeat every 30 s. Other services, and later the API gateway,
 look a service up by name instead of hard-coding its address, so a second instance on another
-port is found automatically. We run two Eureka servers ("peers") that copy their registry to
-each other, so the platform keeps working if one of them stops.
+port is found automatically.
 
-| Peer  | Port | Spring profile | Dashboard              |
-|-------|------|----------------|------------------------|
-| peer1 | 8761 | `peer1`        | http://localhost:8761/ |
-| peer2 | 8762 | `peer2`        | http://localhost:8762/ |
+The server runs in one of two modes, chosen by the Spring profile:
+
+| Mode | Spring profile | Port | Dashboard | Registers itself |
+|------|----------------|------|-----------|------------------|
+| One server (default) | `standalone` | 8761 | http://localhost:8761/ | No |
+| Two servers, peer 1  | `peer1`      | 8761 | http://localhost:8761/ | Yes, with peer 2 |
+| Two servers, peer 2  | `peer2`      | 8762 | http://localhost:8762/ | Yes, with peer 1 |
+
+In the two-server mode the peers copy their registry to each other, so the platform keeps
+working if one of them stops. Each peer must register with the other for this, which is why
+`EUREKA-SERVER` then appears in the list with two instances. With one server it does not appear.
 
 Stack: Spring Boot 3.5.16, Spring Cloud 2025.0.0, Java 17.
 
+## Run one server
+
+```bash
+cd Backend/eureka-server
+mvnw.cmd spring-boot:run        # Windows
+./mvnw spring-boot:run          # macOS / Linux
+```
+
+No profile is needed (`spring.profiles.default=standalone`). The services keep both addresses
+in `defaultZone`; with one server they simply use 8761.
+
 ## Run both peers
 
-Open two terminals in `Backend/eureka-server`.
+Stop the single server first: peer1 uses the same port. Open two terminals in
+`Backend/eureka-server`.
 
 | Peer  | Windows           | macOS / Linux      |
 |-------|-------------------|--------------------|
@@ -30,17 +48,15 @@ In IntelliJ, use the shared run configurations **EurekaPeer1** and **EurekaPeer2
 `.run/`, they appear in the run dropdown once the Maven project is imported). They are plain
 "Application" configurations, so they work in both the Community and Ultimate editions.
 
-Running the application with no profile starts peer1 (`spring.profiles.default=peer1`).
-
 While only one peer is up, its log shows `Connection refused` errors: it is trying to reach the
 other peer. They stop once the second peer has started.
 
 ## Startup order
 
 1. MySQL (XAMPP)
-2. Eureka peer1 (8761)
-3. Eureka peer2 (8762)
-4. The microservices
+2. Eureka: the single server (8761), or peer1 (8761) then peer2 (8762)
+3. The microservices
+4. The API gateway
 
 Wait about 30 s after starting peer2 before judging the dashboards: the peers and the clients
 only refresh their view every 30 s.
