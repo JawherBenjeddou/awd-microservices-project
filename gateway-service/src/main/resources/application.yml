@@ -1,0 +1,119 @@
+spring:
+  application:
+    name: api-gateway
+  cloud:
+    gateway:
+      server:
+        webflux:
+          discovery:
+            locator:
+              enabled: false
+          routes:
+            - id: vehicle-rental-api
+              uri: lb://vehicle-rental-service
+              predicates:
+                - Path=/api/rentals/vehicles,/api/rentals/vehicles/**,/api/bookings,/api/bookings/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: vehicleRental
+                    fallbackUri: forward:/fallback/ms
+                    statusCodes:
+                      - 500
+                      - 502
+                      - 503
+                      - 504
+            - id: vehicle-rental-openapi
+              uri: lb://vehicle-rental-service
+              predicates:
+                - Path=/v3/api-docs/vehicle-rental-service
+              filters:
+                - RewritePath=/v3/api-docs/vehicle-rental-service, /v3/api-docs
+            - id: professional-api
+              uri: lb://professional-service
+              predicates:
+                - Path=/api/pros,/api/pros/**
+              filters:
+                - name: CircuitBreaker
+                  args:
+                    name: professional
+                    fallbackUri: forward:/fallback/professional
+                    # 503 non intercepte : MS5 l'utilise pour signaler que MS2 est indisponible
+                    statusCodes:
+                      - 500
+                      - 502
+                      - 504
+            - id: professional-openapi
+              uri: lb://professional-service
+              predicates:
+                - Path=/v3/api-docs/professional-service
+              filters:
+                - RewritePath=/v3/api-docs/professional-service, /v3/api-docs
+            - id: vehicle-sales-health
+              uri: lb://vehicle-sales-service
+              predicates:
+                - Path=/services/vehicle-sales/actuator/health
+              filters:
+                - SetPath=/actuator/health
+
+server:
+  port: 8089
+
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+    register-with-eureka: true
+    fetch-registry: true
+  instance:
+    prefer-ip-address: true
+    instance-id: ${spring.application.name}:${server.port}
+
+springdoc:
+  swagger-ui:
+    urls:
+      - name: MS2 - Location de véhicules
+        url: /v3/api-docs/vehicle-rental-service
+      - name: MS5 - Gestion des agences
+        url: /v3/api-docs/professional-service
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+  info:
+    env:
+      enabled: true
+  endpoint:
+    health:
+      show-details: when-authorized
+
+resilience4j:
+  circuitbreaker:
+    instances:
+      vehicleRental:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 4
+        minimum-number-of-calls: 2
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 2
+      professional:
+        sliding-window-type: COUNT_BASED
+        sliding-window-size: 4
+        minimum-number-of-calls: 2
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 15s
+        permitted-number-of-calls-in-half-open-state: 2
+  timelimiter:
+    instances:
+      vehicleRental:
+        timeout-duration: 3s
+      professional:
+        timeout-duration: 4s
+
+info:
+  app:
+    name: api-gateway
+    description: Point d'entrée API AutoWorld

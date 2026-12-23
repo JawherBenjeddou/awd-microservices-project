@@ -1,0 +1,5 @@
+com\autoworld\gateway\filter\UpstreamInstanceHeaderFilter.class
+com\autoworld\gateway\loadbalancer\RoundRobinLoadBalancerConfiguration.class
+com\autoworld\gateway\ApiGatewayApplication.class
+com\autoworld\gateway\loadbalancer\RandomLoadBalancerConfiguration.class
+com\autoworld\gateway\fallback\MicroserviceFallbackController.class

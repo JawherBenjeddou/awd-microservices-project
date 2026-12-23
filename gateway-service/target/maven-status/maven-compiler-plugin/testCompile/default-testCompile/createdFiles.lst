@@ -1,0 +1,5 @@
+com\autoworld\gateway\Resilience4jCircuitBreakerStateTests.class
+com\autoworld\gateway\loadbalancer\RoundRobinLoadBalancerDistributionTests.class
+com\autoworld\gateway\ApiGatewayApplicationTests.class
+com\autoworld\gateway\loadbalancer\FixedServiceInstanceListSupplier.class
+com\autoworld\gateway\loadbalancer\RandomLoadBalancerDistributionTests.class

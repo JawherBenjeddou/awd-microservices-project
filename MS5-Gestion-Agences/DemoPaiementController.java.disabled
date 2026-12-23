@@ -1,0 +1,64 @@
+package com.autoworld.professional.controller;
+
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.atomic.AtomicLong;
+
+import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.context.annotation.Profile;
+import org.springframework.http.HttpStatus;
+import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.server.ResponseStatusException;
+
+import io.swagger.v3.oas.annotations.Operation;
+import io.swagger.v3.oas.annotations.tags.Tag;
+
+/**
+ * Profil "demo-tp" UNIQUEMENT : remplace MS6 (non disponible) pour que MS2 puisse confirmer
+ * une reservation, faire le checkout et publier damage.reported. Ne fait pas partie de MS5.
+ */
+@RestController
+@Profile("demo-tp")
+@Tag(name = "Demo TP (simulation de MS6)")
+public class DemoPaiementController {
+
+	public record DemandePaiement(Long reservationId) {
+	}
+
+	public record ReponsePaiement(Long paiementId) {
+	}
+
+	public record PaiementTermine(Long reservationId, Long paiementId) {
+	}
+
+	private final RabbitTemplate rabbitTemplate;
+	private final AtomicLong sequence = new AtomicLong(System.currentTimeMillis() / 1000);
+	private final Map<Long, Long> reservations = new ConcurrentHashMap<>();
+
+	public DemoPaiementController(RabbitTemplate rabbitTemplate) {
+		this.rabbitTemplate = rabbitTemplate;
+	}
+
+	@PostMapping("/api/payments")
+	@Operation(summary = "Appele par MS2 a la creation d'une reservation")
+	public ReponsePaiement initier(@RequestBody DemandePaiement demande) {
+		long paiementId = sequence.incrementAndGet();
+		reservations.put(paiementId, demande.reservationId());
+		return new ReponsePaiement(paiementId);
+	}
+
+	@PostMapping("/api/demo/payments/{paiementId}/complete")
+	@Operation(summary = "Publier payment.completed vers MS2")
+	public PaiementTermine terminer(@PathVariable Long paiementId) {
+		Long reservationId = reservations.get(paiementId);
+		if (reservationId == null) {
+			throw new ResponseStatusException(HttpStatus.NOT_FOUND, "Paiement simule inconnu");
+		}
+		PaiementTermine event = new PaiementTermine(reservationId, paiementId);
+		rabbitTemplate.convertAndSend("autoworld.events", "payment.completed", event);
+		return event;
+	}
+}

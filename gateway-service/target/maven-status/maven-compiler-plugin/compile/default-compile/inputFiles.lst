@@ -1,0 +1,5 @@
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\main\java\com\autoworld\gateway\ApiGatewayApplication.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\main\java\com\autoworld\gateway\fallback\MicroserviceFallbackController.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\main\java\com\autoworld\gateway\filter\UpstreamInstanceHeaderFilter.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\main\java\com\autoworld\gateway\loadbalancer\RandomLoadBalancerConfiguration.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\main\java\com\autoworld\gateway\loadbalancer\RoundRobinLoadBalancerConfiguration.java

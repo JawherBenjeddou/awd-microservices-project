@@ -1,0 +1,5 @@
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\test\java\com\autoworld\gateway\ApiGatewayApplicationTests.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\test\java\com\autoworld\gateway\loadbalancer\FixedServiceInstanceListSupplier.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\test\java\com\autoworld\gateway\loadbalancer\RandomLoadBalancerDistributionTests.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\test\java\com\autoworld\gateway\loadbalancer\RoundRobinLoadBalancerDistributionTests.java
+C:\Users\USER\Desktop\4ssa16\microservice\projet_micro\MS2-Location-Ateliers-Eureka-Actuator - Copie\Backend\gateway-service\src\test\java\com\autoworld\gateway\Resilience4jCircuitBreakerStateTests.java

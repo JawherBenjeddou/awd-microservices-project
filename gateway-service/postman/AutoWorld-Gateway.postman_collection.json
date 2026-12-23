@@ -1,0 +1,102 @@
+{
+  "info": {
+    "_postman_id": "d7035dce-cfd2-4c54-aa23-f60f2d563950",
+    "name": "AutoWorld - API Gateway",
+    "description": "Démonstrations via le seul point d'accès HTTP public : la Gateway sur le port 8080.",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "item": [
+    {
+      "name": "Gateway health",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/actuator/health"
+      }
+    },
+    {
+      "name": "Vehicle Sales health (Round Robin)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/services/vehicle-sales/actuator/health"
+      }
+    },
+    {
+      "name": "Lister les véhicules (via Gateway)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/api/rentals/vehicles"
+      }
+    },
+    {
+      "name": "Chercher des véhicules (via Gateway)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/api/rentals/vehicles/search?ville=Tunis&dateDebut=2026-12-01&dateFin=2026-12-04&categorie=CITADINE"
+      }
+    },
+    {
+      "name": "Publier un véhicule (MS5 doit valider l'agence)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"agenceId\": 1,\n  \"marque\": \"Toyota\",\n  \"modele\": \"Yaris\",\n  \"annee\": 2024,\n  \"categorie\": \"CITADINE\",\n  \"nbPlaces\": 5,\n  \"ville\": \"Tunis\"\n}",
+          "options": {"raw": {"language": "json"}}
+        },
+        "url": "{{gatewayUrl}}/api/rentals/vehicles"
+      }
+    },
+    {
+      "name": "Modifier le tarif (vehicleId doit exister)",
+      "request": {
+        "method": "PUT",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"prixJour\": 150.00,\n  \"prixSemaine\": 900.00,\n  \"caution\": 500.00,\n  \"kmInclusParJour\": 200\n}",
+          "options": {"raw": {"language": "json"}}
+        },
+        "url": "{{gatewayUrl}}/api/rentals/vehicles/{{vehicleId}}/pricing"
+      }
+    },
+    {
+      "name": "Créer une réservation (vehicleId doit exister)",
+      "request": {
+        "method": "POST",
+        "header": [{"key": "Content-Type", "value": "application/json"}],
+        "body": {
+          "mode": "raw",
+          "raw": "{\n  \"vehiculeId\": {{vehicleId}},\n  \"clientId\": \"{{clientId}}\",\n  \"dateDebut\": \"2026-12-01\",\n  \"dateFin\": \"2026-12-04\"\n}",
+          "options": {"raw": {"language": "json"}}
+        },
+        "url": "{{gatewayUrl}}/api/bookings"
+      }
+    },
+    {
+      "name": "Swagger agrégé - document MS2",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/v3/api-docs/vehicle-rental-service"
+      }
+    },
+    {
+      "name": "Circuit Breaker fallback (à lancer MS2 arrêté)",
+      "request": {
+        "method": "GET",
+        "header": [],
+        "url": "{{gatewayUrl}}/api/rentals/vehicles"
+      }
+    }
+  ],
+  "variable": [
+    {"key": "gatewayUrl", "value": "http://localhost:8080"},
+    {"key": "vehicleId", "value": "1"},
+    {"key": "clientId", "value": "client-demo"}
+  ]
+}
