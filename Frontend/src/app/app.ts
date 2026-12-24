@@ -65,7 +65,7 @@ export class App {
     const term = this.search.toLowerCase().trim();
     const rows = this.cars.filter(
       (c) =>
-        (this.tab !== 'Favoris' || this.favoriteIds.includes(c.id)) &&
+        (this.tab === 'Favoris' ? this.favoriteIds.includes(c.id) : !['VENDUE','RETIREE'].includes(c.statut)) &&
         [c.titre, c.vehicule.marque, c.vehicule.modele, c.description]
           .join(' ')
           .toLowerCase()
@@ -260,16 +260,11 @@ export class App {
       const base = { garageId: this.service!.garageId, garageServiceId: this.serviceId };
       const confirmLowRating =
         this.rating && this.rating.count >= 3 && this.rating.averageRating < 3.5;
-      if (confirmLowRating && !confirm('Note inférieure à 3,5. Maintenir la réservation ?')) return;
-      const request = await this.api<Repair>('repair-requests', 'POST', {
-        ...base,
-        vehicleListingId: this.carId,
-        problemDescription: this.issue,
-      });
+      if (confirmLowRating && !confirm('Note inférieure à 3,5. Maintenir la réservation ?')) throw Error('Réservation annulée.');
       await this.api('appointments', 'POST', {
         ...base,
         scheduledAt: this.slot,
-        repairRequestId: request.id,
+        vehicleListingId: this.carId,
         notes: this.issue,
         confirmLowRating,
       });

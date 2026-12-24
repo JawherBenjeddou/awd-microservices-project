@@ -138,7 +138,7 @@ public class AnnonceVenteServiceImpl implements AnnonceVenteService {
 			throw new RegleMetierException("Seule une annonce reservee peut etre vendue (statut actuel "
 					+ annonce.getStatut() + ") : acceptez d'abord une offre");
 		}
-		OffreAchat acceptee = offreRepository.findFirstByAnnonceIdAndStatut(id, StatutOffre.ACCEPTEE)
+		OffreAchat acceptee = offreRepository.findFirstByAnnonce_IdAndStatut(id, StatutOffre.ACCEPTEE)
 				.orElseThrow(() -> new RegleMetierException("L'annonce " + id + " n'a aucune offre acceptee"));
 
 		annonce.setStatut(StatutAnnonce.VENDUE);

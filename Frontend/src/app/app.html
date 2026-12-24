@@ -105,7 +105,7 @@
           }
           <h2>Carnet d’entretien</h2>
           @if (history; as h) {
-            <p>{{ h.nombreInterventions }} intervention(s) · {{ h.coutTotalEntretien }} TND</p>
+            <p>{{ h.nombreInterventions }} intervention{{ h.nombreInterventions > 1 ? 's' : '' }} · {{ h.coutTotalEntretien }} TND</p>
             <p>{{ h.recommandation }}</p>
           }
           <button (click)="carId = car.id; go('Atelier')">Prendre rendez-vous →</button>
@@ -367,7 +367,7 @@
           </select>
         </div>
         <div class="heading results">
-          <b>{{ filtered.length }} véhicule(s)</b
+          <b>{{ filtered.length }} véhicule{{ filtered.length > 1 ? 's' : '' }}</b
           ><button [disabled]="compared.length < 2" (click)="compare()">
             Comparer ({{ compared.length }}/3)
           </button>

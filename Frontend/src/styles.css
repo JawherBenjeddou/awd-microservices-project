@@ -87,7 +87,7 @@ main.wrap {
   font-size: clamp(54px, 6.1vw, 93px);
   line-height: 0.99;
   margin: 24px 0;
-  letter-spacing: -0.078em;
+  letter-spacing: -0.045em;
 }
 .intro p {
   max-width: 390px;
@@ -182,7 +182,7 @@ nav button.active,
 h1 {
   font-size: clamp(36px, 4vw, 56px);
   line-height: 1.15;
-  letter-spacing: -0.06em;
+  letter-spacing: -0.045em;
   margin: 6px 0 0;
 }
 h1 span {
