@@ -1,12 +1,82 @@
 # AutoWorld
 
-**AutoWorld — Tout l'automobile, sur une seule plateforme**
+Marché automobile et atelier de réparation · Projet AWD, ESPRIT 2026–2027
 
-AutoWorld is a microservices platform built with Spring Boot and Spring Cloud for the AWD module
-at ESPRIT (2026-2027). It covers vehicle sales, rental, repair, spare parts and professional
-profiles, plus a shared interaction service.
+La version intégrée se trouve sur `master`. Jawher Benjeddou réalise la vente de véhicules (MS1) et la messagerie de MS6. Azmi Ghabi réalise la réparation et l’entretien (MS3) et les avis de MS6. Les fonctions de profils et de pièces nécessaires au parcours atelier utilisent leurs propres bases. Le module location du dépôt reste un squelette. Les autres fonctionnalités métier de l’équipe restent à intégrer.
 
-Repository name convention: `autoworld-<classe>-<groupe>`.
+## Lancement de la démonstration
+
+Avec Docker Desktop en mode conteneurs Linux ou Docker Engine et le plugin Compose, exécuter ces commandes à la racine du dépôt.
+
+```sh
+docker compose pull
+docker compose up -d --no-build --wait --wait-timeout 420
+docker compose ps
+```
+
+Ouvrir **[AutoWorld](http://localhost:4200)** avec le nom d’hôte `localhost` pour respecter l’origine déclarée dans Keycloak. Le démarrage initial peut prendre plusieurs minutes. Les ports des API métier et des bases restent internes. Les ports publiés sont liés à la boucle locale.
+
+| Compte de démonstration | Mot de passe | Utilisation |
+|---|---|---|
+| `user` | `password` | Acheteur et client de l’atelier |
+| `admin` | `admin` | Vendeur des trois annonces initiales, professionnel et administrateur |
+
+Ces comptes sont réservés à la démonstration locale. Utiliser deux profils de navigateur distincts pour garder les deux sessions ouvertes. Le compte technique de la console Keycloak est distinct du compte métier. Les mots de passe de démonstration, HTTP, Keycloak en mode développement et le flux de test par mot de passe sont à remplacer avant une exposition publique.
+
+![Marché Angular](Documentation/Screenshots/compose-market.png)
+
+[Accueil](Documentation/Screenshots/compose-welcome.png) · [Fiche véhicule](Documentation/Screenshots/compose-detail.png) · [Version mobile](Documentation/Screenshots/compose-mobile.png)
+
+## Parcours à présenter
+
+1. Avec `user`, rechercher un modèle, l’ajouter aux favoris et comparer deux ou trois voitures. Ouvrir une fiche, consulter le carnet et écrire au vendeur. Faire une offre entre 70 % et 100 % du prix négociable.
+2. Avec `admin`, ouvrir Messages et vérifier la notification RabbitMQ. Accepter une offre depuis la fiche, puis confirmer la vente pour archiver les conversations. Une vente est bloquée si des travaux sont en cours.
+3. Dans Atelier, avec `user`, choisir un véhicule encore disponible, une prestation, une date et un créneau. Indiquer le motif et réserver.
+4. Avec `admin`, ouvrir le rendez-vous et établir le devis. Cocher le filtre à huile pour consulter le stock et le prix dans MS4. Revenir sur Atelier avec `user` et accepter le devis.
+5. Avec `admin`, actualiser en cliquant sur Atelier, démarrer les travaux, puis enregistrer le kilométrage et l’intervention. Avec `user`, revenir sur Atelier et publier un avis. Un deuxième avis sur le même rendez-vous est rejeté.
+
+## Vérifications
+
+Le script nécessite Node.js 20 ou plus. La première commande vérifie l’authentification, les rôles et les deux ports de chaque service répliqué. La deuxième crée des données persistantes de démonstration, dont une annonce vendue, des messages, un rendez-vous, une intervention et un avis. Elle vérifie aussi les deux réservations concurrentes du même créneau.
+
+```sh
+node scripts/verify.mjs
+node scripts/verify.mjs --workflow
+```
+
+| Outil | Accès |
+|---|---|
+| Client Angular et Nginx | [localhost:4200](http://localhost:4200) |
+| Gateway et Swagger MS1/MS3 | [localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html) |
+| Eureka, deux registres répliqués | [peer 1](http://localhost:8761) · [peer 2](http://localhost:8762) |
+| RabbitMQ | [localhost:15672](http://localhost:15672) · `autoworld` / `awd-demo` |
+| Keycloak, console du realm master | [localhost:8180](http://localhost:8180) · `admin` / `awd-demo` |
+
+Spring Cloud Gateway utilise Eureka et Round Robin par défaut. Examiner `X-Instance-Port` dans les réponses aux appels successifs sur `/api/listings` (8081 et 8091) et `/api/garage-services` (8083 et 8093). Pour tester la sélection aléatoire, placer `GATEWAY_PROFILE=random` et `REPAIR_RANDOM=true` dans le fichier local `.env`, puis exécuter `docker compose up -d --no-build gateway`. Supprimer ces deux réglages et relancer la même commande pour revenir au mode par défaut.
+
+## Architecture déployée
+
+- Angular envoie des requêtes relatives à Nginx. Les chemins `/api/`, `/realms/` et `/resources/` passent tous par la Gateway. Le client utilise Authorization Code avec PKCE. La Gateway vérifie les JWT, remplace les en-têtes d’identité provenant du navigateur et transmet le jeton. MS1 et MS3 le contrôlent aussi.
+- MS1 et MS3 utilisent OpenFeign avec propagation de l’identité. MS1 interroge MS3 pour le carnet et les inspections, MS5 pour la vérification professionnelle et MS6 pour la conversation. MS3 consulte les annonces, garages, pièces et notes. MS6 vérifie le rendez-vous dans MS3 avant d’enregistrer un avis.
+- RabbitMQ transporte les événements de vente sur `autoworld.vente` et les événements d’atelier sur `autoworld.repair`. MS6 traite les offres et clôtures de vente. Les rappels différés utilisent TTL et une file de lettres mortes. Aucun jeton d’accès n’est stocké dans les rappels.
+- Config Server sert la configuration commune depuis [shared](Backend/config-server/src/main/resources/shared/application.properties), versionnée avec le dépôt. Les deux serveurs Eureka se découvrent par leurs noms DNS Compose.
+- MS1 et MS6 ont chacun un MySQL. MS2, MS3, MS4 et MS5 ont chacun un PostgreSQL. Les répliques partagent uniquement la base de leur propre service. Chaque conteneur monte un volume nommé sur le réseau Compose commun. La deuxième instance attend la première pour éviter les créations concurrentes de schéma et de données initiales.
+- Les contrats MS4 et MS5 couvrent le catalogue de démonstration, le stock, le prix et les garages de référence. La pile principale n’utilise pas les anciens stubs. Les anciens documents d’ateliers décrivent parfois d’autres ports et versions. Ce guide et [docker-compose.yml](docker-compose.yml) décrivent la version intégrée.
+
+## Images et reconstruction
+
+Les dix images Linux amd64 sont publiées dans [Docker Hub sous jawher25](https://hub.docker.com/u/jawher25) avec le tag `awd`. Les noms sont `autoworld-config`, `autoworld-eureka`, `autoworld-gateway`, `autoworld-sales`, `autoworld-repair`, `autoworld-interactions`, `autoworld-profiles`, `autoworld-parts`, `autoworld-rental` et `autoworld-frontend`.
+
+Pour reconstruire à partir des sources, avec accès à Maven Central et npm depuis Docker, construire une fois chaque image et réutiliser son tag pour les répliques.
+
+```sh
+docker compose build config eureka1 profiles parts rental interactions sales repair gateway frontend
+docker compose up -d --no-build --wait --wait-timeout 420
+```
+
+Pour publier dans son propre espace, définir `DOCKERHUB_USER` et `IMAGE_TAG` dans `.env` avant la construction, puis utiliser `docker login` et `docker compose push config eureka1 profiles parts rental interactions sales repair gateway frontend`. Les paramètres facultatifs `DB_PASSWORD`, `MQ_PASSWORD` et `KC_PASSWORD` s’appliquent à l’initialisation des volumes. Choisir une valeur compatible avec les URL pour `MQ_PASSWORD`.
+
+Exécuter `docker compose down` pour arrêter la pile en conservant les données. Les imports Keycloak sont appliqués à la création du realm. Modifier un JSON ne remplace pas un realm déjà initialisé.
 
 ## Team
 
@@ -17,104 +87,3 @@ Repository name convention: `autoworld-<classe>-<groupe>`.
 | Azmi Ghabi       | MS3 — Réparation              | Avis                   |
 | Aziz Barhoumi    | MS4 — Pièces                  | Notifications          |
 | Nader Ayedi      | MS5 — Profils                 | Modération             |
-
-## Services and ports
-
-| Service              | Folder                                   | Technology           | Port | 2nd instance |
-|----------------------|------------------------------------------|----------------------|------|--------------|
-| Eureka server        | `Backend/eureka-server`                  | Spring Cloud Netflix | 8761 | 8762 (peer mode) |
-| MS1 Vente            | `Backend/vehicle-sales-service`          | Spring Boot          | 8081 | 8091         |
-| MS2 Location         | `Backend/vehicle-rental-service`         | Spring Boot          | 8082 | 8092         |
-| MS3 Réparation       | `Backend/repair-maintenance-service`     | Spring Boot          | 8083 | 8093         |
-| MS4 Pièces           | `Backend/spare-parts-service`            | Spring Boot          | 8084 | 8094         |
-| MS5 Profils          | `Backend/profiles-professionals-service` | Spring Boot          | 8085 | 8095         |
-| MS6 Interactions     | `Backend/interaction-service`            | Node.js + Express    | 8086 | 8096         |
-| API gateway          | `Backend/api-gateway`                    | Spring Cloud Gateway | 8080 | —            |
-| Config server        | `Backend/config-server`                  | Spring Cloud Config  | —    | —            |
-
-A second instance of a service always runs on its port + 10. The config server is not created
-yet. The API gateway is the single entry point: clients call `http://localhost:8080/<prefix>/...`
-and it forwards to an instance found in Eureka. Routes, Swagger portal and load balancing:
-[Backend/api-gateway/README.md](Backend/api-gateway/README.md).
-
-## Repository layout
-
-```
-Backend/
-  eureka-server/                    service registry (1 server, or 2 peers)
-  api-gateway/                      single entry point (port 8080)
-  vehicle-sales-service/            MS1
-  vehicle-rental-service/           MS2
-  repair-maintenance-service/       MS3
-  spare-parts-service/              MS4
-  profiles-professionals-service/   MS5
-  interaction-service/              MS6, shared, Node.js
-Frontend/                           Angular application
-Documentation/                      diagrams and presentation
-```
-
-## Run locally
-
-Prerequisites: Java 17, Node.js, and MySQL from XAMPP (user `root`, empty password). No change to
-the hosts file is needed.
-
-Startup order:
-
-1. MySQL (XAMPP control panel)
-2. Eureka — `./mvnw spring-boot:run` in `Backend/eureka-server` (one server, port 8761)
-3. The microservices, in any order
-4. API gateway — `./mvnw spring-boot:run` in `Backend/api-gateway`
-
-To run two Eureka servers that replicate to each other instead, use `start-peer1` and
-`start-peer2` in `Backend/eureka-server`.
-
-Details, client configuration and troubleshooting: [Backend/eureka-server/README.md](Backend/eureka-server/README.md).
-
-## Git workflow
-
-| Branch                       | Purpose                                       |
-|------------------------------|-----------------------------------------------|
-| `main`                       | stable, always runnable                       |
-| `develop`                    | integration of finished features              |
-| `feature/<service>-<name>`   | one branch per feature, created from `develop`|
-| `chore/<topic>`              | setup and tooling work                        |
-
-1. Update `develop`, then create your branch from it.
-2. Commit small, with the service as prefix (`MS1: ...`, `Eureka: ...`).
-3. Push and open a pull request to `develop`.
-4. A teammate reviews the pull request before it is merged.
-5. `develop` is merged into `main` when a workshop deliverable is stable.
-
-Only change your own service folder. Changes to shared folders (`eureka-server`,
-`interaction-service`, `api-gateway`, `config-server`) go through a pull request reviewed by the
-team.
-
-The stable branch of this repository is currently named `master`; it plays the role of `main`.
-
-## Screenshots
-
-Add the images to `Documentation/Screenshots/` and link them here.
-
-### Eureka dashboards
-
-- [ ] Dashboard of peer 1 — http://localhost:8761/ (all services listed, peer 2 under available-replicas)
-- [ ] Dashboard of peer 2 — http://localhost:8762/ (all services listed, peer 1 under available-replicas)
-
-### Two instances of the two most used services
-
-- [ ] Most used service 1 — 2 instances on different ports, visible on both dashboards
-- [ ] Most used service 2 — 2 instances on different ports, visible on both dashboards
-
-### Actuator endpoints of each service
-
-| Service              | health | info | metrics | loggers |
-|----------------------|--------|------|---------|---------|
-| MS1 Vente (8081)     | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS2 Location (8082)  | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS3 Réparation (8083)| [ ]    | [ ]  | [ ]     | [ ]     |
-| MS4 Pièces (8084)    | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS5 Profils (8085)   | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS6 Interactions (8086) | [ ] | [ ]  | —       | —       |
-
-Spring Boot services expose them under `/actuator/health`, `/actuator/info`, `/actuator/metrics`
-and `/actuator/loggers`. MS6 is a Node.js service and exposes `/health` and `/info`.
