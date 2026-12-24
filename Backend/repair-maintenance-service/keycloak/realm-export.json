@@ -1,0 +1,68 @@
+{
+  "realm": "autoworld",
+  "enabled": true,
+  "sslRequired": "none",
+  "registrationAllowed": false,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": false,
+  "editUsernameAllowed": false,
+  "accessTokenLifespan": 3600,
+  "roles": {
+    "realm": [
+      {
+        "name": "USER",
+        "description": "Utilisateur AutoWorld : lecture, creation, estimation, devis, rendez-vous"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Administrateur AutoWorld : suppression (DELETE) en plus des droits USER"
+      }
+    ]
+  },
+  "clients": [
+    {
+      "clientId": "autoworld-client",
+      "name": "AutoWorld client public",
+      "enabled": true,
+      "protocol": "openid-connect",
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "implicitFlowEnabled": false,
+      "serviceAccountsEnabled": false,
+      "redirectUris": ["*"],
+      "webOrigins": ["*"],
+      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "email"],
+      "optionalClientScopes": ["address", "phone", "offline_access", "microprofile-jwt"]
+    }
+  ],
+  "users": [
+    {
+      "username": "user",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "user@autoworld.tn",
+      "firstName": "Utilisateur",
+      "lastName": "AutoWorld",
+      "credentials": [
+        { "type": "password", "value": "password", "temporary": false }
+      ],
+      "realmRoles": ["USER"],
+      "requiredActions": []
+    },
+    {
+      "username": "admin",
+      "enabled": true,
+      "emailVerified": true,
+      "email": "admin@autoworld.tn",
+      "firstName": "Admin",
+      "lastName": "AutoWorld",
+      "credentials": [
+        { "type": "password", "value": "admin", "temporary": false }
+      ],
+      "realmRoles": ["USER", "ADMIN"],
+      "requiredActions": []
+    }
+  ]
+}
