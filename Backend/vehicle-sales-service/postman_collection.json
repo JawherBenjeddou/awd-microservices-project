@@ -1,12 +1,38 @@
 {
   "info": {
     "name": "AutoWorld - MS1 vehicle-sales-service",
-    "description": "CRUD on sale listings and the hello endpoint of MS1. Set the collection variable baseUrl to http://localhost:8091 to call the second instance. Run \"Create listing\" first: it stores the new id in listingId for the other requests.",
+    "description": "CRUD on sale listings, the hello endpoint, and the inter-service features of MS1 (folder \"Communication inter-services\"). Set baseUrl to http://localhost:8091 to call the second instance. Run \"Create listing\" first: it stores the new id in listingId.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
-    { "key": "baseUrl", "value": "http://localhost:8081" },
-    { "key": "listingId", "value": "1" }
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "listingId",
+      "value": "1"
+    },
+    {
+      "key": "ms3Url",
+      "value": "http://localhost:8083"
+    },
+    {
+      "key": "ms6Url",
+      "value": "http://localhost:8086"
+    },
+    {
+      "key": "conversationId",
+      "value": "1"
+    },
+    {
+      "key": "garageServiceId",
+      "value": ""
+    },
+    {
+      "key": "offreId",
+      "value": "1"
+    }
   ],
   "item": [
     {
@@ -33,7 +59,12 @@
       ],
       "request": {
         "method": "POST",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"vendeurId\": 7,\n  \"titre\": \"Renault Clio 5 - tres bon etat\",\n  \"description\": \"Premiere main\",\n  \"prix\": 48500,\n  \"negociable\": true,\n  \"vehicule\": {\n    \"marque\": \"Renault\",\n    \"modele\": \"Clio 5\",\n    \"annee\": 2020,\n    \"kilometrage\": 61000,\n    \"carburant\": \"ESSENCE\"\n  }\n}"
@@ -59,7 +90,12 @@
       "name": "Update listing",
       "request": {
         "method": "PUT",
-        "header": [{ "key": "Content-Type", "value": "application/json" }],
+        "header": [
+          {
+            "key": "Content-Type",
+            "value": "application/json"
+          }
+        ],
         "body": {
           "mode": "raw",
           "raw": "{\n  \"vendeurId\": 7,\n  \"titre\": \"Renault Clio 5 - prix revu\",\n  \"description\": \"Premiere main\",\n  \"prix\": 47000,\n  \"negociable\": false,\n  \"statut\": \"PUBLIEE\",\n  \"vehicule\": {\n    \"marque\": \"Renault\",\n    \"modele\": \"Clio 5\",\n    \"annee\": 2020,\n    \"kilometrage\": 61500,\n    \"carburant\": \"ESSENCE\"\n  }\n}"
@@ -73,6 +109,223 @@
         "method": "DELETE",
         "url": "{{baseUrl}}/api/listings/{{listingId}}"
       }
+    },
+    {
+      "name": "Communication inter-services (MS3, MS6, RabbitMQ)",
+      "description": "Run in order. Needs MS3 (ms3Url), MS6 (ms6Url) and RabbitMQ. Each request stores the ids the next ones use.",
+      "item": [
+        {
+          "name": "0. Create published listing",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendeurId\": 7,\n  \"titre\": \"Renault Clio 5 - tres bon etat\",\n  \"description\": \"Premiere main\",\n  \"prix\": 48500,\n  \"negociable\": true,\n  \"statut\": \"PUBLIEE\",\n  \"vehicule\": {\n    \"marque\": \"Renault\",\n    \"modele\": \"Clio 5\",\n    \"annee\": 2020,\n    \"kilometrage\": 61000,\n    \"carburant\": \"ESSENCE\",\n    \"immatriculation\": \"123 TU 4567\"\n  }\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('listingId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SYNC 1 - Maintenance history (MS3)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/historique-entretien"
+          }
+        },
+        {
+          "name": "SYNC 2 - Contact the seller (MS6)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 12,\n  \"message\": \"Bonjour, la voiture est-elle toujours disponible ?\"\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('conversationId', pm.response.json().conversationId);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "MS3 - List garage services",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{ms3Url}}/api/garage-services",
+            "description": "Stores the first garage service id for the inspection request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.json().length) {",
+                  "  pm.collectionVariables.set('garageServiceId', pm.response.json()[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SYNC 3 - Pre-purchase inspection (MS3 + MS6)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/inspection",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 12,\n  \"garageServiceId\": \"{{garageServiceId}}\",\n  \"commentaire\": \"Verifier aussi l'embrayage\"\n}"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 - Offer of buyer 12",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 12,\n  \"montant\": 45000,\n  \"message\": \"Paiement comptant\"\n}"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 - Offer of buyer 15",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 15,\n  \"montant\": 46000\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('offreId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List offers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres"
+          }
+        },
+        {
+          "name": "SYNC 4 + ASYNC 2 - Accept the offer of buyer 15 (MS3 + MS6)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres/{{offreId}}/accepter"
+          }
+        },
+        {
+          "name": "ASYNC 3 - Confirm the sale",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/vente"
+          }
+        },
+        {
+          "name": "MS6 - Inbox of buyer 12 (MS6 -> MS1)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{ms6Url}}/api/interactions/messagerie/conversations?userId=12"
+          }
+        },
+        {
+          "name": "MS6 - Messages of the conversation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{ms6Url}}/api/interactions/messagerie/conversations/{{conversationId}}/messages?userId=12"
+          }
+        },
+        {
+          "name": "MS6 - Send a message (refused once sold, MS6 -> MS1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{ms6Url}}/api/interactions/messagerie/conversations/{{conversationId}}/messages",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"auteurId\": 12,\n  \"contenu\": \"Toujours disponible ?\"\n}"
+            }
+          }
+        }
+      ]
     }
   ]
 }

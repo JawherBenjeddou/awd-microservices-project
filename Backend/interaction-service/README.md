@@ -9,10 +9,21 @@ use a different technology from the Spring Boot services.
 | Port          | 8086 (second instance: 8096)            |
 | Database      | MySQL `interaction_db` (created at startup if missing) |
 | Name in Eureka| `INTERACTION-SERVICE`                   |
-| Stack         | Node.js 18+, Express, Sequelize, eureka-js-client |
+| Stack         | Node.js 18+, Express, Sequelize, eureka-js-client, amqplib (RabbitMQ) |
 
-**Status: skeleton only.** There are no entities, models or business routes yet. Each member
-adds their own module.
+**Status:** the Messagerie module is implemented (see
+[src/modules/messagerie/README.md](src/modules/messagerie/README.md)): 2 synchronous functions
+that call MS1 and 3 RabbitMQ consumers of MS1's sale events. The other modules are still empty.
+
+Shared pieces a module can reuse:
+
+| File | Use |
+|------|-----|
+| `src/config/rabbitmq.js` | `startRabbit([setup])`: one RabbitMQ connection, reconnects every 5 s; each module passes a function that declares its queues and consumers |
+| `src/services/serviceDiscovery.js` | `resolveServiceUrl('VEHICLE-SALES-SERVICE')`: address of a Spring Boot service from Eureka (UP instances in turn) |
+| `src/services/httpError.js` | `throw new HttpError(409, 'message')`: answered as `{ status, error, message }` by the error handler in `app.js` |
+
+Models are created in the database at startup (`sequelize.sync()` in `server.js`).
 
 ## Module ownership
 
@@ -44,6 +55,8 @@ committed.
 | `DB_USER`      | `root`                          | MySQL user                           |
 | `DB_PASSWORD`  | empty                           | MySQL password                       |
 | `EUREKA_HOSTS` | `localhost:8761,localhost:8762` | Eureka servers, comma separated      |
+| `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672` | RabbitMQ broker                  |
+| `VEHICLE_SALES_URL` | empty (use Eureka)         | fixed address of MS1, optional       |
 
 ## Run
 
@@ -78,6 +91,7 @@ Both dashboards then show two instances: `interaction-service:8086` and
 | GET    | `/api/interactions/hello` | `{"message":"Hello from interaction-service on port 8086"}`    |
 | GET    | `/health`                 | `200 {"status":"UP"}`, or `503 {"status":"DOWN"}` if the database is unreachable |
 | GET    | `/info`                   | name, version and description from `package.json`              |
+| *      | `/api/interactions/messagerie/...` | Messagerie module, see [its README](src/modules/messagerie/README.md) |
 
 `/health` and `/info` play the role of `/actuator/health` and `/actuator/info`; they are the
 health-check and status-page URLs sent to Eureka.
@@ -85,12 +99,13 @@ health-check and status-page URLs sent to Eureka.
 ## Structure
 
 ```
-server.js                  starts HTTP, registers with Eureka, handles shutdown
-src/app.js                 Express app and the three routes above
+server.js                  starts HTTP, creates the tables, registers with Eureka, starts RabbitMQ consumers
+src/app.js                 Express app, the three routes above, module routes, error handler
 src/config/env.js          reads .env
 src/config/db.js           Sequelize connection, creates the database
+src/config/rabbitmq.js     shared RabbitMQ connection
 src/eureka/eurekaClient.js Eureka registration
-src/models|routes|controllers|services   shared code (empty for now)
+src/services/              shared code: service discovery, HttpError
 src/modules/<module>/      one folder per member
 ```
 

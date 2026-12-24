@@ -2,14 +2,18 @@ const { appName, port } = require('./src/config/env');
 const app = require('./src/app');
 const { sequelize, ensureDatabase } = require('./src/config/db');
 const { createEurekaClient } = require('./src/eureka/eurekaClient');
+const { startRabbit } = require('./src/config/rabbitmq');
+const { setupMessagerieConsumers } = require('./src/modules/messagerie');
 
 async function start() {
   try {
     await ensureDatabase();
+    // Creates the tables of every module's models if they do not exist yet.
+    await sequelize.sync();
     console.log('[db] database ready');
   } catch (error) {
-    // The service still starts so that /health can report DOWN.
-    console.warn(`[db] database unreachable: ${error.message || error.code}`);
+    console.error('[db] initialization failed', error.message);
+    process.exit(1);
   }
 
   const server = app.listen(port, () => {
@@ -23,11 +27,15 @@ async function start() {
     }
   });
 
+  // Asynchronous consumers of the events published by the Spring Boot services.
+  const rabbit = startRabbit([setupMessagerieConsumers]);
+
   let stopping = false;
   function shutdown(signal) {
     if (stopping) return;
     stopping = true;
     console.log(`[app] ${signal} received, deregistering from Eureka`);
+    rabbit.stop();
     eureka.stop(() => {
       server.close(() => {
         sequelize.close().finally(() => process.exit(0));

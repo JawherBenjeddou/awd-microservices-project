@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -58,6 +59,12 @@ public class OffreAchat {
 	@JoinColumn(name = "annonce_id", nullable = false)
 	@JsonIgnore
 	private AnnonceVente annonce;
+
+	/** Id of the listing, shown in JSON instead of the whole listing. */
+	@JsonProperty("annonceId")
+	public Long getAnnonceId() {
+		return annonce == null ? null : annonce.getId();
+	}
 
 	@PrePersist
 	void onCreate() {

@@ -22,25 +22,27 @@ Repository name convention: `autoworld-<classe>-<groupe>`.
 
 | Service              | Folder                                   | Technology           | Port | 2nd instance |
 |----------------------|------------------------------------------|----------------------|------|--------------|
-| Eureka peer 1        | `Backend/eureka-server`                  | Spring Cloud Netflix | 8761 | —            |
-| Eureka peer 2        | `Backend/eureka-server`                  | Spring Cloud Netflix | 8762 | —            |
+| Eureka server        | `Backend/eureka-server`                  | Spring Cloud Netflix | 8761 | 8762 (peer mode) |
 | MS1 Vente            | `Backend/vehicle-sales-service`          | Spring Boot          | 8081 | 8091         |
 | MS2 Location         | `Backend/vehicle-rental-service`         | Spring Boot          | 8082 | 8092         |
 | MS3 Réparation       | `Backend/repair-maintenance-service`     | Spring Boot          | 8083 | 8093         |
 | MS4 Pièces           | `Backend/spare-parts-service`            | Spring Boot          | 8084 | 8094         |
 | MS5 Profils          | `Backend/profiles-professionals-service` | Spring Boot          | 8085 | 8095         |
 | MS6 Interactions     | `Backend/interaction-service`            | Node.js + Express    | 8086 | 8096         |
-| API gateway          | `Backend/api-gateway`                    | Spring Cloud Gateway | —    | —            |
+| API gateway          | `Backend/api-gateway`                    | Spring Cloud Gateway | 8080 | —            |
 | Config server        | `Backend/config-server`                  | Spring Cloud Config  | —    | —            |
 
-A second instance of a service always runs on its port + 10. The API gateway and config server
-are not created yet.
+A second instance of a service always runs on its port + 10. The config server is not created
+yet. The API gateway is the single entry point: clients call `http://localhost:8080/<prefix>/...`
+and it forwards to an instance found in Eureka. Routes, Swagger portal and load balancing:
+[Backend/api-gateway/README.md](Backend/api-gateway/README.md).
 
 ## Repository layout
 
 ```
 Backend/
-  eureka-server/                    service registry (2 peers)
+  eureka-server/                    service registry (1 server, or 2 peers)
+  api-gateway/                      single entry point (port 8080)
   vehicle-sales-service/            MS1
   vehicle-rental-service/           MS2
   repair-maintenance-service/       MS3
@@ -59,9 +61,12 @@ the hosts file is needed.
 Startup order:
 
 1. MySQL (XAMPP control panel)
-2. Eureka peer 1 — `Backend/eureka-server/start-peer1.cmd` (or `./start-peer1.sh`)
-3. Eureka peer 2 — `Backend/eureka-server/start-peer2.cmd` (or `./start-peer2.sh`)
-4. The microservices, in any order
+2. Eureka — `./mvnw spring-boot:run` in `Backend/eureka-server` (one server, port 8761)
+3. The microservices, in any order
+4. API gateway — `./mvnw spring-boot:run` in `Backend/api-gateway`
+
+To run two Eureka servers that replicate to each other instead, use `start-peer1` and
+`start-peer2` in `Backend/eureka-server`.
 
 Details, client configuration and troubleshooting: [Backend/eureka-server/README.md](Backend/eureka-server/README.md).
 
