@@ -56,8 +56,12 @@ public class AnnonceVenteController {
 	@Operation(summary = "List all listings")
 	@ApiResponse(responseCode = "200", description = "Listings returned")
 	@GetMapping
-	public List<AnnonceVente> findAll() {
-		return annonceService.findAll();
+	public List<AnnonceVente> findAll(
+            @org.springframework.web.bind.annotation.RequestParam(defaultValue = "") String marque,
+            @org.springframework.web.bind.annotation.RequestParam(required = false) java.math.BigDecimal prixMax) {
+        return annonceService.findAll().stream()
+                .filter(a -> a.getVehicule().getMarque().toLowerCase().contains(marque.toLowerCase()))
+                .filter(a -> prixMax == null || a.getPrix().compareTo(prixMax) <= 0).toList();
 	}
 
 	@Operation(summary = "Get a listing by id")

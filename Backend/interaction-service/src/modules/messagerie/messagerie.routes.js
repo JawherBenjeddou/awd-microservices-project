@@ -17,16 +17,16 @@ router.post('/conversations/systeme', async (req, res) => {
 
 // Inbox of a user, each conversation with the live status of its listing (MS6 -> MS1).
 router.get('/conversations', async (req, res) => {
-  res.json(await service.boiteDeReception(req.query.userId));
+  res.json(await service.boiteDeReception(req.get('X-Profile-Id'), req.get('Authorization')));
 });
 
 router.get('/conversations/:id/messages', async (req, res) => {
-  res.json(await service.messages(req.params.id, req.query.userId));
+  res.json(await service.messages(req.params.id, req.get('X-Profile-Id')));
 });
 
 // A participant writes; refused and conversation closed if MS1 says the car is gone (MS6 -> MS1).
 router.post('/conversations/:id/messages', async (req, res) => {
-  res.status(201).json(await service.envoyerMessage(req.params.id, req.body || {}));
+  res.status(201).json(await service.envoyerMessage(req.params.id, { ...req.body, auteurId: req.get('X-Profile-Id') }, req.get('Authorization')));
 });
 
 module.exports = router;

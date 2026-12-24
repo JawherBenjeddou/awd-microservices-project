@@ -19,7 +19,6 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -27,9 +26,7 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-// A buyer makes at most one offer per listing.
-@Table(name = "offre_achat", uniqueConstraints = @UniqueConstraint(name = "uk_offre_acheteur_annonce", columnNames = {
-		"acheteur_id", "annonce_id" }))
+@Table(name = "offre_achat")
 @Getter
 @Setter
 @NoArgsConstructor

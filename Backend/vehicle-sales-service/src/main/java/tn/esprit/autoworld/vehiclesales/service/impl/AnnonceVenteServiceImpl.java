@@ -1,5 +1,7 @@
 package tn.esprit.autoworld.vehiclesales.service.impl;
 
+import tn.esprit.autoworld.vehiclesales.config.BuyerProfile;
+
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
@@ -37,13 +39,29 @@ public class AnnonceVenteServiceImpl implements AnnonceVenteService {
 
 	private final ApplicationEventPublisher evenements;
 
+    private final tn.esprit.autoworld.vehiclesales.client.ProfileClient profiles;
+
+    private void checkProfessional(AnnonceVente listing) {
+        var auth = org.springframework.security.core.context.SecurityContextHolder.getContext().getAuthentication();
+        if (listing.getStatut() != StatutAnnonce.PUBLIEE ||
+                auth.getAuthorities().stream().noneMatch(a -> a.getAuthority().equals("ROLE_PRO"))) return;
+        try {
+            if (profiles.verified(listing.getVendeurId())) return;
+        } catch (feign.FeignException unavailable) {
+            // Keep the draft for a later publication attempt.
+        }
+        listing.setStatut(StatutAnnonce.BROUILLON);
+    }
+
 	@Override
 	public AnnonceVente create(AnnonceVente annonce) {
+        BuyerProfile.check(annonce.getVendeurId());
 		if (annonce.getStatut() != null && STATUTS_WORKFLOW.contains(annonce.getStatut())) {
 			throw new RegleMetierException("Une annonce ne peut pas etre creee " + annonce.getStatut()
 					+ " : ce statut s'obtient en acceptant une offre puis en confirmant la vente");
 		}
 		// Ids come from the database, never from the request.
+		checkProfessional(annonce);
 		annonce.setId(null);
 		annonce.getVehicule().setId(null);
 		// The vehicle is saved with the listing (cascade ALL).
@@ -53,19 +71,33 @@ public class AnnonceVenteServiceImpl implements AnnonceVenteService {
 	@Override
 	@Transactional(readOnly = true)
 	public List<AnnonceVente> findAll() {
-		return annonceRepository.findAll();
+		Long user = BuyerProfile.id();
+        return annonceRepository.findAll().stream().filter(a -> a.getStatut() != StatutAnnonce.BROUILLON
+                || user.equals(a.getVendeurId())).toList();
 	}
 
 	@Override
 	@Transactional(readOnly = true)
 	public AnnonceVente findById(Long id) {
-		return annonceRepository.findById(id)
+		AnnonceVente listing = annonceRepository.findById(id)
 				.orElseThrow(() -> new ResourceNotFoundException("Listing " + id + " not found"));
-	}
+        if (listing.getStatut() == StatutAnnonce.BROUILLON) BuyerProfile.check(listing.getVendeurId());
+        return listing;
+    }
 
-	@Override
-	public AnnonceVente update(Long id, AnnonceVente annonce) {
-		AnnonceVente existing = findById(id);
+    @Override
+    public AnnonceVente lock(Long id) {
+        return annonceRepository.lockById(id)
+                .orElseThrow(() -> new ResourceNotFoundException("Annonce introuvable"));
+    }
+
+    @Override
+    public AnnonceVente update(Long id, AnnonceVente annonce) {
+		AnnonceVente existing = lock(id);
+        BuyerProfile.check(existing.getVendeurId());
+        BuyerProfile.check(annonce.getVendeurId());
+        if (STATUTS_WORKFLOW.contains(existing.getStatut()))
+            throw new RegleMetierException("Annonce réservée ou vendue");
 		if (annonce.getStatut() != null && annonce.getStatut() != existing.getStatut()
 				&& STATUTS_WORKFLOW.contains(annonce.getStatut())) {
 			throw new RegleMetierException("Le statut " + annonce.getStatut() + " ne se modifie pas par PUT : "
@@ -89,6 +121,7 @@ public class AnnonceVenteServiceImpl implements AnnonceVenteService {
 		vehicule.setImmatriculation(annonce.getVehicule().getImmatriculation());
 
 		// "existing" is a managed entity: the changes are written when the transaction commits.
+		checkProfessional(existing);
 		return existing;
 	}
 
@@ -99,7 +132,8 @@ public class AnnonceVenteServiceImpl implements AnnonceVenteService {
 	 */
 	@Override
 	public AnnonceVente vendre(Long id) {
-		AnnonceVente annonce = findById(id);
+		AnnonceVente annonce = lock(id);
+        BuyerProfile.check(annonce.getVendeurId());
 		if (annonce.getStatut() != StatutAnnonce.RESERVEE) {
 			throw new RegleMetierException("Seule une annonce reservee peut etre vendue (statut actuel "
 					+ annonce.getStatut() + ") : acceptez d'abord une offre");

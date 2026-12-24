@@ -4,7 +4,6 @@ import java.util.List;
 import java.util.UUID;
 
 import org.springframework.cloud.openfeign.FeignClient;
-import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -21,14 +20,14 @@ import tn.esprit.autoworld.vehiclesales.client.dto.PrestationGarageDto;
 @FeignClient(name = "repair-maintenance-service")
 public interface ReparationClient {
 
-	@GetMapping("/api/repair-requests")
+	@GetMapping("/api/internal/vehicle-history")
 	List<DemandeReparationDto> listerDemandes();
 
 	@PostMapping("/api/repair-requests")
 	DemandeReparationDto creerDemande(@RequestBody NouvelleDemandeReparationDto demande);
 
 	/** Compensation: removes a request created by MS1 when the rest of the operation fails. */
-	@DeleteMapping("/api/repair-requests/{id}")
+	@PostMapping("/api/internal/inspections/{id}/rollback")
 	void supprimerDemande(@PathVariable("id") UUID id);
 
 	@GetMapping("/api/garage-services/{id}")

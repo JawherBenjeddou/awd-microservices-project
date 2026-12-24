@@ -12,8 +12,8 @@ async function start() {
     await sequelize.sync();
     console.log('[db] database ready');
   } catch (error) {
-    // The service still starts so that /health can report DOWN.
-    console.warn(`[db] database unreachable: ${error.message || error.code}`);
+    console.error('[db] initialization failed', error.message);
+    process.exit(1);
   }
 
   const server = app.listen(port, () => {

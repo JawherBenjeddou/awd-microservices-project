@@ -13,6 +13,8 @@ public interface AnnonceVenteService {
 
 	AnnonceVente findById(Long id);
 
+    AnnonceVente lock(Long id);
+
 	/** Updates the listing together with its vehicle. */
 	AnnonceVente update(Long id, AnnonceVente annonce);
 

@@ -115,7 +115,7 @@ function verifierParticipant(conversation, userId) {
 // MS6 sync function 1 (MS6 -> MS1): a participant writes a message. Before saving it, MS6 asks
 // MS1 whether the listing is still on sale. If it was sold or withdrawn (or deleted), the
 // conversation is closed and the message refused: nobody keeps negotiating a car that is gone.
-async function envoyerMessage(conversationId, body) {
+async function envoyerMessage(conversationId, body, authorization) {
   const conversation = await trouverConversation(conversationId);
   const auteurId = entierPositif(body.auteurId, 'auteurId');
   const contenu = texte(body.contenu, 'contenu', 2000);
@@ -124,7 +124,7 @@ async function envoyerMessage(conversationId, body) {
     throw new HttpError(409, "Conversation fermee : ce vehicule n'est plus en vente");
   }
 
-  const annonce = await venteClient.trouverAnnonce(conversation.annonceId);
+  const annonce = await venteClient.trouverAnnonce(conversation.annonceId, authorization);
   if (!annonce || ANNONCE_FERMEE.includes(annonce.statut)) {
     conversation.statut = 'ARCHIVEE';
     await conversation.save();
@@ -142,7 +142,7 @@ async function envoyerMessage(conversationId, body) {
 // state of its listing read from MS1 (status, price), so the user sees at once which cars are
 // still on sale. If MS1 is down the inbox is still returned, with annonce = null and
 // annonceDisponible = "INCONNU".
-async function boiteDeReception(userIdParam) {
+async function boiteDeReception(userIdParam, authorization) {
   const userId = entierPositif(userIdParam, 'userId');
   const conversations = await Conversation.findAll({
     where: { [Op.or]: [{ vendeurId: userId }, { acheteurId: userId }] },
@@ -154,7 +154,7 @@ async function boiteDeReception(userIdParam) {
   await Promise.all(
     annonceIds.map(async (annonceId) => {
       try {
-        annonces.set(annonceId, await venteClient.trouverAnnonce(annonceId));
+        annonces.set(annonceId, await venteClient.trouverAnnonce(annonceId, authorization));
       } catch (error) {
         annonces.set(annonceId, undefined);
       }

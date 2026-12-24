@@ -1,5 +1,7 @@
 package tn.esprit.autoworld.vehiclesales.service.impl;
 
+import tn.esprit.autoworld.vehiclesales.config.BuyerProfile;
+
 import org.springframework.stereotype.Service;
 import org.springframework.util.StringUtils;
 
@@ -48,6 +50,7 @@ public class MiseEnRelationServiceImpl implements MiseEnRelationService {
 	public ContactResponse contacterVendeur(Long annonceId, ContactRequest request) {
 		AnnonceVente annonce = annonceService.findById(annonceId);
 		ReglesVente.verifierVisible(annonce);
+		BuyerProfile.check(request.acheteurId());
 		ReglesVente.verifierAcheteur(annonce, request.acheteurId());
 
 		OuvertureConversationResponse reponse = AppelDistant.executer(AppelDistant.MS6,
@@ -74,6 +77,7 @@ public class MiseEnRelationServiceImpl implements MiseEnRelationService {
 	public InspectionResponse demanderInspection(Long annonceId, InspectionRequest request) {
 		AnnonceVente annonce = annonceService.findById(annonceId);
 		ReglesVente.verifierVisible(annonce);
+		BuyerProfile.check(request.acheteurId());
 		ReglesVente.verifierAcheteur(annonce, request.acheteurId());
 
 		PrestationGarageDto prestation;
@@ -93,7 +97,7 @@ public class MiseEnRelationServiceImpl implements MiseEnRelationService {
 				+ annonce.getTitre() + ")"
 				+ (StringUtils.hasText(request.commentaire()) ? " : " + request.commentaire().trim() : "");
 		NouvelleDemandeReparationDto nouvelleDemande = new NouvelleDemandeReparationDto(
-				NouvelleDemandeReparationDto.uuidUtilisateur(request.acheteurId()), prestation.garageId(), description,
+				NouvelleDemandeReparationDto.uuidUtilisateur(request.acheteurId()), prestation.garageId(), annonce.getId(), description,
 				"LOW", prestation.id(), new VehiculeReparationDto(vehicule.getMarque(), vehicule.getModele(),
 						vehicule.getAnnee(), vehicule.getImmatriculation(), vehicule.getKilometrage()));
 		DemandeReparationDto demande = AppelDistant.executer(AppelDistant.MS3,

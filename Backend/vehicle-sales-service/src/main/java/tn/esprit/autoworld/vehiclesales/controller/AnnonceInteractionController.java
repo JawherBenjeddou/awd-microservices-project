@@ -72,7 +72,7 @@ public class AnnonceInteractionController {
 			description = "RESERVEE -> VENDUE, then publishes vente.annonce.vendue: MS6 closes every conversation about the listing.")
 	@ApiResponse(responseCode = "200", description = "Listing VENDUE, event published")
 	@ApiResponse(responseCode = "409", description = "Listing not RESERVEE")
-	@PutMapping("/vente")
+	@PutMapping({"/vente", "/sold"})
 	public AnnonceVente vendre(@PathVariable Long id) {
 		return annonceService.vendre(id);
 	}

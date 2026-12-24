@@ -23,7 +23,7 @@ import tn.esprit.autoworld.vehiclesales.dto.OffreResponse;
 import tn.esprit.autoworld.vehiclesales.service.OffreAchatService;
 
 @RestController
-@RequestMapping("/api/listings/{annonceId}/offres")
+@RequestMapping({"/api/listings/{annonceId}/offres", "/api/listings/{annonceId}/offers"})
 @RequiredArgsConstructor
 @Tag(name = "Offres d'achat", description = "Offers on a listing (async events to MS6 through RabbitMQ)")
 public class OffreAchatController {

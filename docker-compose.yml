@@ -1,0 +1,317 @@
+name: autoworld
+
+x-health: &health
+  interval: 8s
+  timeout: 5s
+  retries: 35
+  start_period: 30s
+
+x-java: &java
+  JAVA_TOOL_OPTIONS: -Xms48m -Xmx256m -XX:ActiveProcessorCount=2 -XX:+UseSerialGC
+  LOGGING_FILE_NAME: /tmp/service.log
+
+x-client: &client
+  <<: *java
+  CONFIG_ENABLED: "true"
+  SPRING_CONFIG_IMPORT: configserver:http://config:8888
+  SPRING_DATASOURCE_USERNAME: autoworld
+  SPRING_DATASOURCE_PASSWORD: ${DB_PASSWORD:-awd-demo}
+  SPRING_RABBITMQ_HOST: rabbitmq
+  SPRING_RABBITMQ_USERNAME: autoworld
+  SPRING_RABBITMQ_PASSWORD: ${MQ_PASSWORD:-awd-demo}
+
+x-jwt: &jwt
+  SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: http://localhost:4200/realms/autoworld
+  SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI: http://keycloak:8080/realms/autoworld/protocol/openid-connect/certs
+
+x-ready: &ready
+  condition: service_healthy
+
+x-discovery: &discovery
+  config: *ready
+  eureka1: *ready
+  eureka2: *ready
+
+x-spring: &spring
+  restart: on-failure:3
+  healthcheck:
+    <<: *health
+    test: ["CMD-SHELL", "curl -fsS http://localhost:$$SERVER_PORT/actuator/health > /dev/null"]
+
+x-postgres: &postgres
+  image: postgres:16-alpine
+  healthcheck:
+    <<: *health
+    test: ["CMD-SHELL", "pg_isready -h localhost -U autoworld -d $$POSTGRES_DB"]
+  environment: &pg-env
+    POSTGRES_USER: autoworld
+    POSTGRES_PASSWORD: ${DB_PASSWORD:-awd-demo}
+
+x-mysql: &mysql
+  image: mysql:8.4
+  command: ["--innodb-buffer-pool-size=64M", "--performance-schema=OFF"]
+  healthcheck:
+    <<: *health
+    test: ["CMD-SHELL", "MYSQL_PWD=$$MYSQL_PASSWORD mysql -h 127.0.0.1 -uautoworld $$MYSQL_DATABASE -e 'SELECT 1'"]
+  environment: &mysql-env
+    MYSQL_USER: autoworld
+    MYSQL_PASSWORD: ${DB_PASSWORD:-awd-demo}
+    MYSQL_RANDOM_ROOT_PASSWORD: "yes"
+
+services:
+  sales-db:
+    <<: *mysql
+    environment: { <<: *mysql-env, MYSQL_DATABASE: sales_db }
+    volumes: [sales-data:/var/lib/mysql]
+  interaction-db:
+    <<: *mysql
+    environment: { <<: *mysql-env, MYSQL_DATABASE: interaction_db }
+    volumes: [interaction-data:/var/lib/mysql]
+  repair-db:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: repair_db }
+    volumes: [repair-data:/var/lib/postgresql/data]
+  profiles-db:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: profile_db }
+    volumes: [profiles-data:/var/lib/postgresql/data]
+  parts-db:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: parts_db }
+    volumes: [parts-data:/var/lib/postgresql/data]
+  rental-db:
+    <<: *postgres
+    environment: { <<: *pg-env, POSTGRES_DB: rental_db }
+    volumes: [rental-data:/var/lib/postgresql/data]
+
+  rabbitmq:
+    image: rabbitmq:4-management-alpine
+    hostname: rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: autoworld
+      RABBITMQ_DEFAULT_PASS: ${MQ_PASSWORD:-awd-demo}
+      RABBITMQ_SERVER_ADDITIONAL_ERL_ARGS: "+S 2:2"
+    ports: ["127.0.0.1:15672:15672"]
+    volumes: [rabbit-data:/var/lib/rabbitmq]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.4
+    command: ["start-dev", "--import-realm"]
+    ports: ["127.0.0.1:8180:8080"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_PASSWORD:-awd-demo}
+      KC_HEALTH_ENABLED: "true"
+      KC_HOSTNAME: http://localhost:4200
+      KC_HOSTNAME_ADMIN: http://localhost:8180
+      JAVA_OPTS_KC_HEAP: -Xms96m -Xmx400m
+    volumes:
+      - keycloak-data:/opt/keycloak/data
+      - ./Backend/repair-maintenance-service/keycloak/realm-export.json:/opt/keycloak/data/import/autoworld-realm.json:ro
+    healthcheck:
+      <<: *health
+      test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
+
+  config:
+    <<: *spring
+    build: ./Backend/config-server
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-config:${IMAGE_TAG:-awd}
+    environment: { <<: *java, SERVER_PORT: 8888 }
+    volumes: [config-logs:/tmp]
+
+  eureka1: &eureka
+    <<: *spring
+    build: ./Backend/eureka-server
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-eureka:${IMAGE_TAG:-awd}
+    hostname: eureka1
+    ports: ["127.0.0.1:8761:8761"]
+    environment: &peer
+      <<: *java
+      SERVER_PORT: 8761
+      SPRING_PROFILES_ACTIVE: peer1
+      EUREKA_INSTANCE_HOSTNAME: eureka1
+      EUREKA_CLIENT_REGISTERWITHEUREKA: "true"
+      EUREKA_CLIENT_FETCHREGISTRY: "true"
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka2:8762/eureka/
+      EUREKA_SERVER_RESPONSECacheUpdateIntervalMs: 3000
+      EUREKA_SERVER_WAITTIMEINMSWHENSYNCEMPTY: 0
+      MANAGEMENT_HEALTH_DISCOVERYCOMPOSITE_ENABLED: "false"
+    volumes: [peer1-logs:/tmp]
+  eureka2:
+    <<: *eureka
+    hostname: eureka2
+    ports: ["127.0.0.1:8762:8762"]
+    environment:
+      <<: *peer
+      SERVER_PORT: 8762
+      SPRING_PROFILES_ACTIVE: peer2
+      EUREKA_INSTANCE_HOSTNAME: eureka2
+      EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka1:8761/eureka/
+    volumes: [peer2-logs:/tmp]
+
+  interactions:
+    restart: on-failure:3
+    build: ./Backend/interaction-service
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-interactions:${IMAGE_TAG:-awd}
+    depends_on:
+      <<: *discovery
+      rabbitmq: *ready
+      interaction-db: *ready
+    environment:
+      EUREKA_HOSTS: eureka1:8761,eureka2:8762
+      DB_HOST: interaction-db
+      REPAIR_URL: http://repair:8083
+      DB_USER: autoworld
+      DB_PASSWORD: ${DB_PASSWORD:-awd-demo}
+      RABBITMQ_URL: amqp://autoworld:${MQ_PASSWORD:-awd-demo}@rabbitmq:5672
+    volumes: [interaction-tmp:/tmp]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8086/health"]
+
+  profiles:
+    <<: *spring
+    build: ./Backend/profiles-professionals-service
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-profiles:${IMAGE_TAG:-awd}
+    depends_on:
+      <<: *discovery
+      profiles-db: *ready
+    environment:
+      <<: *client
+      SERVER_PORT: 8085
+      SPRING_DATASOURCE_URL: jdbc:postgresql://profiles-db:5432/profile_db
+    volumes: [profiles-logs:/tmp]
+
+  parts:
+    <<: *spring
+    build: ./Backend/spare-parts-service
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-parts:${IMAGE_TAG:-awd}
+    depends_on:
+      <<: *discovery
+      parts-db: *ready
+    environment:
+      <<: *client
+      SERVER_PORT: 8084
+      SPRING_DATASOURCE_URL: jdbc:postgresql://parts-db:5432/parts_db
+    volumes: [parts-logs:/tmp]
+
+  rental:
+    <<: *spring
+    build: ./Backend/vehicle-rental-service
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-rental:${IMAGE_TAG:-awd}
+    depends_on:
+      <<: *discovery
+      rental-db: *ready
+    environment:
+      <<: *client
+      SERVER_PORT: 8082
+      SPRING_DATASOURCE_URL: jdbc:postgresql://rental-db:5432/rental_db
+    volumes: [rental-logs:/tmp]
+
+  sales: &sales
+    <<: *spring
+    build: ./Backend/vehicle-sales-service
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-sales:${IMAGE_TAG:-awd}
+    depends_on:
+      <<: *discovery
+      sales-db: *ready
+      keycloak: *ready
+      rabbitmq: *ready
+      interactions: *ready
+      profiles: *ready
+      parts: *ready
+    environment: &sales-env
+      <<: [*client, *jwt]
+      SERVER_PORT: 8081
+      SPRING_DATASOURCE_URL: jdbc:mysql://sales-db:3306/sales_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
+    volumes: [sales-logs:/tmp]
+  sales2:
+    <<: *sales
+    depends_on:
+      sales: *ready
+    environment: { <<: *sales-env, SERVER_PORT: 8091 }
+    volumes: [sales2-logs:/tmp]
+
+  repair: &repair
+    <<: *spring
+    build: ./Backend/repair-maintenance-service
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-repair:${IMAGE_TAG:-awd}
+    depends_on:
+      <<: *discovery
+      repair-db: *ready
+      keycloak: *ready
+      rabbitmq: *ready
+      interactions: *ready
+      profiles: *ready
+      parts: *ready
+    environment: &repair-env
+      <<: [*client, *jwt]
+      SERVER_PORT: 8083
+      SPRING_DATASOURCE_URL: jdbc:postgresql://repair-db:5432/repair_db
+    volumes: [repair-logs:/tmp]
+  repair2:
+    <<: *repair
+    depends_on:
+      repair: *ready
+    environment: { <<: *repair-env, SERVER_PORT: 8093 }
+    volumes: [repair2-logs:/tmp]
+
+  gateway:
+    <<: *spring
+    build: ./Backend/api-gateway
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-gateway:${IMAGE_TAG:-awd}
+    environment:
+      <<: [*client, *jwt]
+      SERVER_PORT: 8080
+      GATEWAY_LOADBALANCER_RANDOM: ${REPAIR_RANDOM:-false}
+      IDENTITY_URL: http://keycloak:8080
+      SPRING_PROFILES_ACTIVE: ${GATEWAY_PROFILE:-dynamic}
+      LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CLOUD_GATEWAY: INFO
+      LOGGING_LEVEL_REACTOR_NETTY_HTTP_CLIENT: INFO
+    depends_on:
+      sales2: *ready
+      repair2: *ready
+      rental: *ready
+    ports: ["127.0.0.1:8080:8080"]
+    volumes: [gateway-logs:/tmp]
+
+  frontend:
+    build: ./Frontend
+    image: ${DOCKERHUB_USER:-jawher25}/autoworld-frontend:${IMAGE_TAG:-awd}
+    ports: ["127.0.0.1:4200:80"]
+    depends_on:
+      gateway: *ready
+    volumes: [web-cache:/var/cache/nginx]
+    healthcheck:
+      <<: *health
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
+
+networks:
+  default:
+    driver: bridge
+
+volumes:
+  sales-data:
+  interaction-data:
+  repair-data:
+  profiles-data:
+  parts-data:
+  rental-data:
+  rabbit-data:
+  keycloak-data:
+  config-logs:
+  peer1-logs:
+  peer2-logs:
+  interaction-tmp:
+  profiles-logs:
+  parts-logs:
+  rental-logs:
+  sales-logs:
+  sales2-logs:
+  repair-logs:
+  repair2-logs:
+  gateway-logs:
+  web-cache:

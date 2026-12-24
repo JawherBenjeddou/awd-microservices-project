@@ -1,5 +1,7 @@
 package tn.esprit.autoworld.vehiclesales.service.impl;
 
+import tn.esprit.autoworld.vehiclesales.config.BuyerProfile;
+
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.LocalDateTime;
@@ -66,11 +68,12 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 	 */
 	@Override
 	public OffreResponse faireOffre(Long annonceId, OffreRequest request) {
-		AnnonceVente annonce = annonceService.findById(annonceId);
+		AnnonceVente annonce = annonceService.lock(annonceId);
 		if (annonce.getStatut() != StatutAnnonce.PUBLIEE) {
 			throw new RegleMetierException("L'annonce " + annonceId + " n'accepte pas d'offre (statut "
 					+ annonce.getStatut() + ")");
 		}
+		BuyerProfile.check(request.acheteurId());
 		ReglesVente.verifierAcheteur(annonce, request.acheteurId());
 
 		BigDecimal prix = annonce.getPrix();
@@ -109,8 +112,11 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 	@Override
 	@Transactional(readOnly = true)
 	public List<OffreResponse> offres(Long annonceId) {
-		annonceService.findById(annonceId);
-		return offreRepository.findByAnnonceIdOrderByDateOffreDesc(annonceId).stream().map(OffreResponse::from).toList();
+		Long seller = annonceService.findById(annonceId).getVendeurId();
+        Long viewer = BuyerProfile.id();
+        return offreRepository.findByAnnonceIdOrderByDateOffreDesc(annonceId).stream()
+                .filter(o -> viewer.equals(seller) || viewer.equals(o.getAcheteurId()))
+                .map(OffreResponse::from).toList();
 	}
 
 	/**
@@ -127,7 +133,8 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 	 */
 	@Override
 	public AcceptationOffreResponse accepter(Long annonceId, Long offreId) {
-		AnnonceVente annonce = annonceService.findById(annonceId);
+        AnnonceVente annonce = annonceService.lock(annonceId);
+        BuyerProfile.check(annonce.getVendeurId());
 		if (annonce.getStatut() != StatutAnnonce.PUBLIEE) {
 			throw new RegleMetierException("Seule une annonce publiee peut accepter une offre (statut actuel "
 					+ annonce.getStatut() + ")");
@@ -171,6 +178,7 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 
 	@Override
 	public OffreResponse refuser(Long annonceId, Long offreId) {
+        BuyerProfile.check(annonceService.lock(annonceId).getVendeurId());
 		OffreAchat offre = trouverOffre(annonceId, offreId);
 		if (offre.getStatut() != StatutOffre.EN_ATTENTE) {
 			throw new RegleMetierException("L'offre " + offreId + " a deja ete traitee (statut " + offre.getStatut() + ")");
