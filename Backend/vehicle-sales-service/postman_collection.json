@@ -1,7 +1,7 @@
 {
   "info": {
     "name": "AutoWorld - MS1 vehicle-sales-service",
-    "description": "CRUD on sale listings and the hello endpoint of MS1. Set the collection variable baseUrl to http://localhost:8091 to call the second instance. Run \"Create listing\" first: it stores the new id in listingId for the other requests. The folder 'Atelier 3' tests the OpenFeign calls to MS5 and the offer rules.",
+    "description": "CRUD on sale listings, the hello endpoint, and the inter-service features of MS1 (folder \"Communication inter-services\"). Set baseUrl to http://localhost:8091 to call the second instance. Run \"Create listing\" first: it stores the new id in listingId.",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
   },
   "variable": [
@@ -14,19 +14,23 @@
       "value": "1"
     },
     {
-      "key": "profilesUrl",
-      "value": "http://localhost:8085"
+      "key": "ms3Url",
+      "value": "http://localhost:8083"
     },
     {
-      "key": "pubListingId",
+      "key": "ms6Url",
+      "value": "http://localhost:8086"
+    },
+    {
+      "key": "conversationId",
       "value": "1"
     },
     {
-      "key": "draftListingId",
-      "value": "2"
+      "key": "garageServiceId",
+      "value": ""
     },
     {
-      "key": "offerId",
+      "key": "offreId",
       "value": "1"
     }
   ],
@@ -107,59 +111,23 @@
       }
     },
     {
-      "name": "Atelier 3 - OpenFeign (purchase offers)",
-      "description": "Run in order (Runner, or one by one). Start MySQL, Eureka, MS5 then MS1 first. Request 15 needs MS5 stopped; restart MS5 afterwards.",
+      "name": "Communication inter-services (MS3, MS6, RabbitMQ)",
+      "description": "Run in order. Needs MS3 (ms3Url), MS6 (ms6Url) and RabbitMQ. Each request stores the ids the next ones use.",
       "item": [
         {
-          "name": "00 MS5 - list profiles (provider, port 8085)",
-          "request": {
-            "method": "GET",
-            "url": "{{profilesUrl}}/api/profiles"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "01 Demo Feign - GET profile 1 from MS5 through MS1",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/api/offers/profiles/1"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "02 Setup - create PUBLISHED listing (seller 2)",
+          "name": "0. Create published listing",
           "request": {
             "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
             "url": "{{baseUrl}}/api/listings",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"vendeurId\": 2,\n  \"titre\": \"Renault Clio 5 - publiee\",\n  \"prix\": 48500,\n  \"negociable\": true,\n  \"statut\": \"PUBLIEE\",\n  \"vehicule\": {\n    \"marque\": \"Renault\",\n    \"modele\": \"Clio 5\",\n    \"annee\": 2020,\n    \"kilometrage\": 61000,\n    \"carburant\": \"ESSENCE\"\n  }\n}"
+              "raw": "{\n  \"vendeurId\": 7,\n  \"titre\": \"Renault Clio 5 - tres bon etat\",\n  \"description\": \"Premiere main\",\n  \"prix\": 48500,\n  \"negociable\": true,\n  \"statut\": \"PUBLIEE\",\n  \"vehicule\": {\n    \"marque\": \"Renault\",\n    \"modele\": \"Clio 5\",\n    \"annee\": 2020,\n    \"kilometrage\": 61000,\n    \"carburant\": \"ESSENCE\",\n    \"immatriculation\": \"123 TU 4567\"\n  }\n}"
             }
           },
           "event": [
@@ -168,216 +136,37 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('pubListingId', pm.response.json().id);"
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('listingId', pm.response.json().id);",
+                  "}"
                 ]
               }
             }
           ]
         },
         {
-          "name": "03 Setup - create DRAFT listing (seller 3)",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/listings",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"vendeurId\": 3,\n  \"titre\": \"Peugeot 208 - brouillon\",\n  \"prix\": 39000,\n  \"negociable\": false,\n  \"vehicule\": {\n    \"marque\": \"Peugeot\",\n    \"modele\": \"208\",\n    \"annee\": 2019,\n    \"kilometrage\": 80000,\n    \"carburant\": \"DIESEL\"\n  }\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('draftListingId', pm.response.json().id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "04 Test 1 - offer buyer 1 on published listing -> 201",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 1,\n  \"annonceId\": {{pubListingId}},\n  \"montant\": 46000,\n  \"message\": \"Interested, can we meet?\"\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 201', () => pm.response.to.have.status(201));",
-                  "pm.collectionVariables.set('offerId', pm.response.json().id);"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "05 Test 2 - same buyer, same listing again -> 409",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 1,\n  \"annonceId\": {{pubListingId}},\n  \"montant\": 47000\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 409', () => pm.response.to.have.status(409));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "06 Test 3a - offer on DRAFT listing -> 409",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 1,\n  \"annonceId\": {{draftListingId}},\n  \"montant\": 37000\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 409', () => pm.response.to.have.status(409));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "07 Test 4 - unknown buyer 99 -> 404",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 99,\n  \"annonceId\": {{pubListingId}},\n  \"montant\": 45000\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "08 Rule 2 - unknown listing -> 404",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 3,\n  \"annonceId\": 999999,\n  \"montant\": 45000\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 404', () => pm.response.to.have.status(404));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "09 Rule 5 - date in the future -> 400",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 3,\n  \"annonceId\": {{pubListingId}},\n  \"montant\": 45000,\n  \"dateOffre\": \"2030-01-01T10:00:00\"\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 400', () => pm.response.to.have.status(400));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "10 GET offer enriched (listing + buyer + seller, 2 Feign calls)",
+          "name": "SYNC 1 - Maintenance history (MS3)",
           "request": {
             "method": "GET",
-            "url": "{{baseUrl}}/api/offers/{{offerId}}"
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/historique-entretien"
+          }
+        },
+        {
+          "name": "SYNC 2 - Contact the seller (MS6)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/contact",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 12,\n  \"message\": \"Bonjour, la voiture est-elle toujours disponible ?\"\n}"
+            }
           },
           "event": [
             {
@@ -385,159 +174,156 @@
               "script": {
                 "type": "text/javascript",
                 "exec": [
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
+                  "if (pm.response.code === 200) {",
+                  "  pm.collectionVariables.set('conversationId', pm.response.json().conversationId);",
+                  "}"
                 ]
               }
             }
           ]
         },
         {
-          "name": "11 PUT offer - change amount and message",
+          "name": "MS3 - List garage services",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{ms3Url}}/api/garage-services",
+            "description": "Stores the first garage service id for the inspection request."
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 200 && pm.response.json().length) {",
+                  "  pm.collectionVariables.set('garageServiceId', pm.response.json()[0].id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "SYNC 3 - Pre-purchase inspection (MS3 + MS6)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/inspection",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 12,\n  \"garageServiceId\": \"{{garageServiceId}}\",\n  \"commentaire\": \"Verifier aussi l'embrayage\"\n}"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 - Offer of buyer 12",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 12,\n  \"montant\": 45000,\n  \"message\": \"Paiement comptant\"\n}"
+            }
+          }
+        },
+        {
+          "name": "ASYNC 1 - Offer of buyer 15",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"acheteurId\": 15,\n  \"montant\": 46000\n}"
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "if (pm.response.code === 201) {",
+                  "  pm.collectionVariables.set('offreId', pm.response.json().id);",
+                  "}"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "List offers",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres"
+          }
+        },
+        {
+          "name": "SYNC 4 + ASYNC 2 - Accept the offer of buyer 15 (MS3 + MS6)",
           "request": {
             "method": "PUT",
-            "url": "{{baseUrl}}/api/offers/{{offerId}}",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"montant\": 46500,\n  \"message\": \"Final offer\"\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/offres/{{offreId}}/accepter"
+          }
         },
         {
-          "name": "12 List offers filtered by listing",
-          "request": {
-            "method": "GET",
-            "url": "{{baseUrl}}/api/offers?annonceId={{pubListingId}}"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "13 Test 3b - close the listing (statut RETIREE)",
+          "name": "ASYNC 3 - Confirm the sale",
           "request": {
             "method": "PUT",
-            "url": "{{baseUrl}}/api/listings/{{pubListingId}}",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"vendeurId\": 2,\n  \"titre\": \"Renault Clio 5 - publiee\",\n  \"prix\": 48500,\n  \"negociable\": true,\n  \"statut\": \"RETIREE\",\n  \"vehicule\": {\n    \"marque\": \"Renault\",\n    \"modele\": \"Clio 5\",\n    \"annee\": 2020,\n    \"kilometrage\": 61000,\n    \"carburant\": \"ESSENCE\"\n  }\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 200', () => pm.response.to.have.status(200));"
-                ]
-              }
-            }
-          ]
+            "header": [],
+            "url": "{{baseUrl}}/api/listings/{{listingId}}/vente"
+          }
         },
         {
-          "name": "14 Test 3b - offer on the closed listing -> 409",
+          "name": "MS6 - Inbox of buyer 12 (MS6 -> MS1)",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{ms6Url}}/api/interactions/messagerie/conversations?userId=12"
+          }
+        },
+        {
+          "name": "MS6 - Messages of the conversation",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{ms6Url}}/api/interactions/messagerie/conversations/{{conversationId}}/messages?userId=12"
+          }
+        },
+        {
+          "name": "MS6 - Send a message (refused once sold, MS6 -> MS1)",
           "request": {
             "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
             "header": [
               {
                 "key": "Content-Type",
                 "value": "application/json"
               }
             ],
+            "url": "{{ms6Url}}/api/interactions/messagerie/conversations/{{conversationId}}/messages",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 3,\n  \"annonceId\": {{pubListingId}},\n  \"montant\": 45000\n}"
+              "raw": "{\n  \"auteurId\": 12,\n  \"contenu\": \"Toujours disponible ?\"\n}"
             }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 409', () => pm.response.to.have.status(409));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "15 Test 5 - STOP MS5 FIRST, then offer -> 503",
-          "request": {
-            "method": "POST",
-            "url": "{{baseUrl}}/api/offers",
-            "header": [
-              {
-                "key": "Content-Type",
-                "value": "application/json"
-              }
-            ],
-            "body": {
-              "mode": "raw",
-              "raw": "{\n  \"acheteurId\": 2,\n  \"annonceId\": {{pubListingId}},\n  \"montant\": 44000\n}"
-            }
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 503', () => pm.response.to.have.status(503));"
-                ]
-              }
-            }
-          ]
-        },
-        {
-          "name": "16 DELETE offer -> 204",
-          "request": {
-            "method": "DELETE",
-            "url": "{{baseUrl}}/api/offers/{{offerId}}"
-          },
-          "event": [
-            {
-              "listen": "test",
-              "script": {
-                "type": "text/javascript",
-                "exec": [
-                  "pm.test('Status is 204', () => pm.response.to.have.status(204));"
-                ]
-              }
-            }
-          ]
+          }
         }
       ]
     }

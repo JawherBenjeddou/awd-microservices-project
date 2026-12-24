@@ -1,160 +1,186 @@
 package tn.esprit.autoworld.vehiclesales.service.impl;
 
+import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.List;
+import java.util.UUID;
 
-import org.hibernate.Hibernate;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import feign.FeignException;
 import lombok.RequiredArgsConstructor;
-import tn.esprit.autoworld.vehiclesales.client.ProfileClient;
-import tn.esprit.autoworld.vehiclesales.client.dto.ProfileDto;
-import tn.esprit.autoworld.vehiclesales.dto.OffreAchatDetails;
-import tn.esprit.autoworld.vehiclesales.dto.OffreAchatRequest;
-import tn.esprit.autoworld.vehiclesales.dto.OffreAchatUpdateRequest;
+import tn.esprit.autoworld.vehiclesales.client.AppelDistant;
+import tn.esprit.autoworld.vehiclesales.client.MessagerieClient;
+import tn.esprit.autoworld.vehiclesales.client.dto.ConversationDto;
+import tn.esprit.autoworld.vehiclesales.client.dto.DemandeReparationDto;
+import tn.esprit.autoworld.vehiclesales.client.dto.MessageSystemeRequest;
+import tn.esprit.autoworld.vehiclesales.dto.AcceptationOffreResponse;
+import tn.esprit.autoworld.vehiclesales.dto.OffreRequest;
+import tn.esprit.autoworld.vehiclesales.dto.OffreResponse;
 import tn.esprit.autoworld.vehiclesales.entity.AnnonceVente;
 import tn.esprit.autoworld.vehiclesales.entity.OffreAchat;
 import tn.esprit.autoworld.vehiclesales.entity.StatutAnnonce;
-import tn.esprit.autoworld.vehiclesales.exception.BadRequestException;
-import tn.esprit.autoworld.vehiclesales.exception.ConflictException;
+import tn.esprit.autoworld.vehiclesales.entity.StatutOffre;
+import tn.esprit.autoworld.vehiclesales.exception.RegleMetierException;
 import tn.esprit.autoworld.vehiclesales.exception.ResourceNotFoundException;
-import tn.esprit.autoworld.vehiclesales.repository.AnnonceVenteRepository;
+import tn.esprit.autoworld.vehiclesales.messaging.event.OffreAccepteeEvent;
+import tn.esprit.autoworld.vehiclesales.messaging.event.OffreAccepteeEvent.OffreRefusee;
+import tn.esprit.autoworld.vehiclesales.messaging.event.OffreCreeeEvent;
 import tn.esprit.autoworld.vehiclesales.repository.OffreAchatRepository;
+import tn.esprit.autoworld.vehiclesales.service.AnnonceVenteService;
+import tn.esprit.autoworld.vehiclesales.service.HistoriqueEntretienService;
 import tn.esprit.autoworld.vehiclesales.service.OffreAchatService;
 
 @Service
 @RequiredArgsConstructor
+@Transactional
 public class OffreAchatServiceImpl implements OffreAchatService {
 
+	/** A negotiable price can be discussed down to 70 % of the asking price, not below. */
+	private static final BigDecimal OFFRE_MINIMUM = new BigDecimal("0.70");
+
+	private final AnnonceVenteService annonceService;
+
+	private final HistoriqueEntretienService historiqueService;
+
 	private final OffreAchatRepository offreRepository;
-	private final AnnonceVenteRepository annonceRepository;
-	private final ProfileClient profileClient;
 
+	private final MessagerieClient messagerieClient;
+
+	private final ApplicationEventPublisher evenements;
+
+	/**
+	 * Async feature 1. Rules:
+	 * <ul>
+	 * <li>the listing is PUBLIEE and the buyer is not the seller;</li>
+	 * <li>the offer is not above the asking price;</li>
+	 * <li>price not negotiable: the offer must equal the asking price;</li>
+	 * <li>negotiable: at least 70 % of the asking price;</li>
+	 * <li>one pending offer per buyer: a new offer replaces the previous one, which becomes
+	 * EXPIREE.</li>
+	 * </ul>
+	 * After the commit, "vente.offre.creee" is published; MS6 posts the offer in the chat.
+	 */
 	@Override
-	public ProfileDto findProfile(Long profileId) {
-		// A 404 from MS5 propagates as FeignException.NotFound -> 404 (GlobalExceptionHandler)
-		return profileClient.findById(profileId);
-	}
-
-	@Override
-	@Transactional(readOnly = true)
-	public List<OffreAchat> findAll(Long acheteurId, Long annonceId) {
-		if (acheteurId != null && annonceId != null) {
-			return offreRepository.findByAcheteurIdAndAnnonce_Id(acheteurId, annonceId);
-		}
-		if (acheteurId != null) {
-			return offreRepository.findByAcheteurId(acheteurId);
-		}
-		if (annonceId != null) {
-			return offreRepository.findByAnnonce_Id(annonceId);
-		}
-		return offreRepository.findAll();
-	}
-
-	@Override
-	@Transactional(readOnly = true)
-	public OffreAchatDetails findDetails(Long id) {
-		OffreAchat offre = findOffre(id);
-		// The LAZY association is a Hibernate proxy that Jackson cannot serialize: load the real object
-		AnnonceVente annonce = (AnnonceVente) Hibernate.unproxy(offre.getAnnonce());
-		// Two OpenFeign calls to MS5: the buyer and the seller
-		ProfileDto acheteur = profileOrNull(offre.getAcheteurId());
-		ProfileDto vendeur = profileOrNull(annonce.getVendeurId());
-		return new OffreAchatDetails(offre, annonce, acheteur, vendeur);
-	}
-
-	@Override
-	@Transactional
-	public OffreAchat create(OffreAchatRequest request) {
-		// Rule 1: the buyer must exist in MS5, otherwise 404
-		requireProfile(request.acheteurId());
-
-		// Rule 2: the listing must exist, otherwise 404
-		AnnonceVente annonce = annonceRepository.findById(request.annonceId())
-				.orElseThrow(() -> new ResourceNotFoundException("Listing " + request.annonceId() + " not found"));
-
-		// Rule 3: the listing must be published (open to offers), otherwise 409
+	public OffreResponse faireOffre(Long annonceId, OffreRequest request) {
+		AnnonceVente annonce = annonceService.findById(annonceId);
 		if (annonce.getStatut() != StatutAnnonce.PUBLIEE) {
-			throw new ConflictException("Listing " + annonce.getId() + " is not open to offers (status "
+			throw new RegleMetierException("L'annonce " + annonceId + " n'accepte pas d'offre (statut "
 					+ annonce.getStatut() + ")");
 		}
+		ReglesVente.verifierAcheteur(annonce, request.acheteurId());
 
-		// Rule 4: one offer per buyer and listing, otherwise 409
-		if (offreRepository.existsByAcheteurIdAndAnnonce_Id(request.acheteurId(), request.annonceId())) {
-			throw new ConflictException("Buyer " + request.acheteurId() + " already made an offer on listing "
-					+ request.annonceId());
+		BigDecimal prix = annonce.getPrix();
+		BigDecimal montant = request.montant();
+		if (montant.compareTo(prix) > 0) {
+			throw new RegleMetierException("L'offre (" + ReglesVente.montant(montant) + ") depasse le prix affiche ("
+					+ ReglesVente.montant(prix) + ")");
+		}
+		if (!annonce.isNegociable() && montant.compareTo(prix) != 0) {
+			throw new RegleMetierException("Prix non negociable : l'offre doit etre egale au prix affiche ("
+					+ ReglesVente.montant(prix) + ")");
+		}
+		BigDecimal minimum = prix.multiply(OFFRE_MINIMUM).setScale(2, RoundingMode.HALF_UP);
+		if (montant.compareTo(minimum) < 0) {
+			throw new RegleMetierException("Offre trop basse : le minimum est 70 % du prix affiche, soit "
+					+ ReglesVente.montant(minimum));
 		}
 
-		// Rule 5: the offer date cannot be in the future, otherwise 400 (now when missing)
-		checkNotInFuture(request.dateOffre());
+		offreRepository.findByAnnonceIdAndAcheteurIdAndStatut(annonceId, request.acheteurId(), StatutOffre.EN_ATTENTE)
+				.forEach(ancienne -> ancienne.setStatut(StatutOffre.EXPIREE));
 
-		OffreAchat offre = OffreAchat.builder()
-				.acheteurId(request.acheteurId())
-				.montant(request.montant())
-				.message(request.message())
-				.dateOffre(truncate(request.dateOffre()))
+		OffreAchat offre = offreRepository.save(OffreAchat.builder()
 				.annonce(annonce)
-				.build();
-		// saveAndFlush: a concurrent duplicate hits the unique constraint here -> 409
-		return offreRepository.saveAndFlush(offre);
+				.acheteurId(request.acheteurId())
+				.montant(montant)
+				.message(request.message())
+				.build());
+
+		BigDecimal ecart = montant.subtract(prix).multiply(BigDecimal.valueOf(100)).divide(prix, 1, RoundingMode.HALF_UP);
+		evenements.publishEvent(new OffreCreeeEvent(UUID.randomUUID().toString(), offre.getId(), annonce.getId(),
+				annonce.getTitre(), prix, annonce.getVendeurId(), offre.getAcheteurId(), montant, ecart,
+				offre.getMessage(), offre.getDateOffre()));
+		return OffreResponse.from(offre);
 	}
 
 	@Override
-	@Transactional
-	public OffreAchat update(Long id, OffreAchatUpdateRequest request) {
-		OffreAchat offre = findOffre(id);
-		if (request.montant() != null) {
-			offre.setMontant(request.montant());
+	@Transactional(readOnly = true)
+	public List<OffreResponse> offres(Long annonceId) {
+		annonceService.findById(annonceId);
+		return offreRepository.findByAnnonceIdOrderByDateOffreDesc(annonceId).stream().map(OffreResponse::from).toList();
+	}
+
+	/**
+	 * Sync feature 4 (MS3 + MS6) followed by async feature 2.
+	 * <ol>
+	 * <li>MS1: the listing is PUBLIEE and the offer is EN_ATTENTE;</li>
+	 * <li>MS3: the car must not be at the garage (repair ACCEPTED or IN_PROGRESS): the seller cannot
+	 * promise a car that is being repaired;</li>
+	 * <li>MS1: offer ACCEPTEE, every other pending offer REFUSEE, listing RESERVEE;</li>
+	 * <li>MS6: the buyer is told in the conversation. This call runs inside the transaction: if MS6
+	 * fails, nothing is saved and the seller can retry;</li>
+	 * <li>after the commit, "vente.offre.acceptee" is published so MS6 tells the refused buyers.</li>
+	 * </ol>
+	 */
+	@Override
+	public AcceptationOffreResponse accepter(Long annonceId, Long offreId) {
+		AnnonceVente annonce = annonceService.findById(annonceId);
+		if (annonce.getStatut() != StatutAnnonce.PUBLIEE) {
+			throw new RegleMetierException("Seule une annonce publiee peut accepter une offre (statut actuel "
+					+ annonce.getStatut() + ")");
 		}
-		if (request.message() != null) {
-			offre.setMessage(request.message());
+		OffreAchat offre = trouverOffre(annonceId, offreId);
+		if (offre.getStatut() != StatutOffre.EN_ATTENTE) {
+			throw new RegleMetierException("L'offre " + offreId + " a deja ete traitee (statut " + offre.getStatut() + ")");
 		}
-		if (request.dateOffre() != null) {
-			checkNotInFuture(request.dateOffre());
-			offre.setDateOffre(truncate(request.dateOffre()));
-		}
-		return offre;
+
+		historiqueService.interventionsDuVehicule(annonce).stream()
+				.filter(DemandeReparationDto::estReparation)
+				.filter(DemandeReparationDto::estEnAtelier)
+				.findFirst()
+				.ifPresent(reparation -> {
+					throw new RegleMetierException("Le vehicule est en reparation (demande MS3 " + reparation.id()
+							+ ", statut " + reparation.status() + ") : impossible de reserver la vente avant la fin des travaux");
+				});
+
+		offre.setStatut(StatutOffre.ACCEPTEE);
+		List<OffreAchat> refusees = offreRepository.findByAnnonceIdAndStatut(annonceId, StatutOffre.EN_ATTENTE).stream()
+				.filter(autre -> !autre.getId().equals(offreId))
+				.toList();
+		refusees.forEach(autre -> autre.setStatut(StatutOffre.REFUSEE));
+		annonce.setStatut(StatutAnnonce.RESERVEE);
+
+		String contenu = "Bonne nouvelle : le vendeur a accepte votre offre de " + ReglesVente.montant(offre.getMontant())
+				+ " TND pour \"" + annonce.getTitre() + "\". L'annonce est reservee pour vous : convenez ici du "
+				+ "rendez-vous de remise du vehicule.";
+		ConversationDto conversation = AppelDistant.executer(AppelDistant.MS6,
+				() -> messagerieClient.envoyerMessageSysteme(new MessageSystemeRequest(annonce.getId(),
+						annonce.getTitre(), annonce.getVendeurId(), offre.getAcheteurId(), contenu)));
+
+		evenements.publishEvent(new OffreAccepteeEvent(UUID.randomUUID().toString(), annonce.getId(),
+				annonce.getTitre(), annonce.getVendeurId(), offre.getId(), offre.getAcheteurId(), offre.getMontant(),
+				refusees.stream().map(r -> new OffreRefusee(r.getId(), r.getAcheteurId(), r.getMontant())).toList(),
+				LocalDateTime.now().truncatedTo(ChronoUnit.SECONDS)));
+
+		return new AcceptationOffreResponse(OffreResponse.from(offre), annonce.getStatut(), refusees.size(),
+				conversation.id());
 	}
 
 	@Override
-	@Transactional
-	public void delete(Long id) {
-		offreRepository.delete(findOffre(id));
-	}
-
-	private OffreAchat findOffre(Long id) {
-		return offreRepository.findById(id)
-				.orElseThrow(() -> new ResourceNotFoundException("Offer " + id + " not found"));
-	}
-
-	/** Rule 1: turns the remote 404 into a clear message. Other remote errors propagate (503/502). */
-	private void requireProfile(Long profileId) {
-		try {
-			profileClient.findById(profileId);
-		} catch (FeignException.NotFound ex) {
-			throw new ResourceNotFoundException("Buyer profile " + profileId + " not found in MS5");
+	public OffreResponse refuser(Long annonceId, Long offreId) {
+		OffreAchat offre = trouverOffre(annonceId, offreId);
+		if (offre.getStatut() != StatutOffre.EN_ATTENTE) {
+			throw new RegleMetierException("L'offre " + offreId + " a deja ete traitee (statut " + offre.getStatut() + ")");
 		}
+		offre.setStatut(StatutOffre.REFUSEE);
+		return OffreResponse.from(offre);
 	}
 
-	/** Used to enrich a response: an unknown profile shows as null instead of failing. */
-	private ProfileDto profileOrNull(Long profileId) {
-		try {
-			return profileClient.findById(profileId);
-		} catch (FeignException.NotFound ex) {
-			return null;
-		}
-	}
-
-	private static void checkNotInFuture(LocalDateTime date) {
-		if (date != null && date.isAfter(LocalDateTime.now())) {
-			throw new BadRequestException("dateOffre cannot be in the future");
-		}
-	}
-
-	private static LocalDateTime truncate(LocalDateTime date) {
-		return date == null ? null : date.truncatedTo(ChronoUnit.SECONDS);
+	private OffreAchat trouverOffre(Long annonceId, Long offreId) {
+		return offreRepository.findByIdAndAnnonceId(offreId, annonceId)
+				.orElseThrow(() -> new ResourceNotFoundException("Offre " + offreId + " introuvable sur l'annonce " + annonceId));
 	}
 }

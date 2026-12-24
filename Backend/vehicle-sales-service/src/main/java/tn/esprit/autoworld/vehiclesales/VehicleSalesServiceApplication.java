@@ -7,7 +7,7 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 
 @SpringBootApplication
 @EnableDiscoveryClient
-@EnableFeignClients // scans for @FeignClient interfaces (package client/)
+@EnableFeignClients
 public class VehicleSalesServiceApplication {
 
 	public static void main(String[] args) {

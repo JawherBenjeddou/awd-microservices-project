@@ -1,18 +1,22 @@
 package tn.esprit.autoworld.vehiclesales.repository;
 
 import java.util.List;
+import java.util.Optional;
 
 import org.springframework.data.jpa.repository.JpaRepository;
 
 import tn.esprit.autoworld.vehiclesales.entity.OffreAchat;
+import tn.esprit.autoworld.vehiclesales.entity.StatutOffre;
 
 public interface OffreAchatRepository extends JpaRepository<OffreAchat, Long> {
 
-	boolean existsByAcheteurIdAndAnnonce_Id(Long acheteurId, Long annonceId);
+	List<OffreAchat> findByAnnonceIdOrderByDateOffreDesc(Long annonceId);
 
-	List<OffreAchat> findByAcheteurId(Long acheteurId);
+	Optional<OffreAchat> findByIdAndAnnonceId(Long id, Long annonceId);
 
-	List<OffreAchat> findByAnnonce_Id(Long annonceId);
+	List<OffreAchat> findByAnnonceIdAndStatut(Long annonceId, StatutOffre statut);
 
-	List<OffreAchat> findByAcheteurIdAndAnnonce_Id(Long acheteurId, Long annonceId);
+	Optional<OffreAchat> findFirstByAnnonceIdAndStatut(Long annonceId, StatutOffre statut);
+
+	List<OffreAchat> findByAnnonceIdAndAcheteurIdAndStatut(Long annonceId, Long acheteurId, StatutOffre statut);
 }
