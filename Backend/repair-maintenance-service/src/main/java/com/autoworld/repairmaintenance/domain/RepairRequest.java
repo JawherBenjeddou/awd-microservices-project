@@ -32,6 +32,10 @@ public class RepairRequest {
 	@Column(name = "garage_id")
 	private UUID garageId;
 
+	/** Atelier 3 - reference externe vers une annonce de MS1 (pas de cle etrangere). */
+	@Column(name = "vehicle_listing_id")
+	private Long vehicleListingId;
+
 	@Column(name = "problem_description", nullable = false, length = 1000)
 	private String problemDescription;
 
@@ -99,6 +103,14 @@ public class RepairRequest {
 
 	public void setGarageId(UUID garageId) {
 		this.garageId = garageId;
+	}
+
+	public Long getVehicleListingId() {
+		return vehicleListingId;
+	}
+
+	public void setVehicleListingId(Long vehicleListingId) {
+		this.vehicleListingId = vehicleListingId;
 	}
 
 	public String getProblemDescription() {

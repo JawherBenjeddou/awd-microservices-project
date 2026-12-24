@@ -9,6 +9,7 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
+app.use('/api/reviews', require('./modules/avis/reviews'));
 
 // Shows which instance answered (useful with 2 instances behind the gateway).
 app.get('/api/interactions/hello', (req, res) => {
