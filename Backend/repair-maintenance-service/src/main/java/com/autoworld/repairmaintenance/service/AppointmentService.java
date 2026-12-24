@@ -25,6 +25,7 @@ import com.autoworld.repairmaintenance.integration.interaction.InteractionClient
 import com.autoworld.repairmaintenance.integration.profiles.BusinessProfileDto;
 import com.autoworld.repairmaintenance.integration.profiles.ProfilesClient;
 import com.autoworld.repairmaintenance.messaging.RepairEventsPublisher;
+import com.autoworld.repairmaintenance.integration.VehicleSalesClient;
 import com.autoworld.repairmaintenance.repository.GarageServiceRepository;
 import com.autoworld.repairmaintenance.repository.MaintenanceAppointmentRepository;
 import com.autoworld.repairmaintenance.repository.RepairRequestRepository;
@@ -53,10 +54,13 @@ public class AppointmentService {
 	private final InteractionClient interactionClient;
 
 	private final RepairEventsPublisher publisher;
+    private final VehicleSalesClient sales;
 
 	public AppointmentService(MaintenanceAppointmentRepository appointmentRepository,
 			GarageServiceRepository garageServiceRepository, RepairRequestRepository repairRequestRepository,
-			ProfilesClient profilesClient, InteractionClient interactionClient, RepairEventsPublisher publisher) {
+			ProfilesClient profilesClient, InteractionClient interactionClient, RepairEventsPublisher publisher,
+            VehicleSalesClient sales) {
+        this.sales = sales;
 		this.appointmentRepository = appointmentRepository;
 		this.garageServiceRepository = garageServiceRepository;
 		this.repairRequestRepository = repairRequestRepository;
@@ -98,7 +102,9 @@ public class AppointmentService {
 
     @Transactional
     public AppointmentResponse create(AppointmentRequest request) {
-		if (request.garageId() == null) {
+		if (request.notes() != null && request.notes().length() > 500)
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Motif trop long");
+        if (request.garageId() == null) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "garageId est obligatoire");
 		}
 		if (request.scheduledAt() == null || !request.scheduledAt().isAfter(LocalDateTime.now())) {
@@ -129,7 +135,7 @@ public class AppointmentService {
 			throw new ResponseStatusException(HttpStatus.CONFLICT,
 					"Le profil " + garage.name() + " n'est pas un garage (type " + garage.type() + ")");
 		}
-		if (!"ACTIVE".equalsIgnoreCase(garage.status())) {
+		if (!garage.verified() || !"ACTIVE".equalsIgnoreCase(garage.status())) {
 			throw new ResponseStatusException(HttpStatus.CONFLICT,
 					"Garage " + garage.name() + " non actif (statut " + garage.status() + ")");
 		}
@@ -146,7 +152,7 @@ public class AppointmentService {
 
 		RepairRequest repairRequest = null;
 		if (request.repairRequestId() != null) {
-			repairRequest = repairRequestRepository.findById(request.repairRequestId())
+			repairRequest = repairRequestRepository.lockRequest(request.repairRequestId())
 					.orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
 							"Demande de reparation introuvable: " + request.repairRequestId()));
 			if (repairRequest.getGarageId() != null && !repairRequest.getGarageId().equals(request.garageId())) {
@@ -161,11 +167,28 @@ public class AppointmentService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Créneau déjà réservé");
         }
         if (repairRequest != null) {
-            CurrentUser.check(repairRequest.getCustomerId());
+            if (!CurrentUser.id().equals(repairRequest.getCustomerId()))
+                throw new ResponseStatusException(HttpStatus.FORBIDDEN);
+            if (repairRequest.getStatus() != RepairRequestStatus.SUBMITTED &&
+                    repairRequest.getStatus() != RepairRequestStatus.QUOTED)
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Demande non disponible");
             if (repairRequest.getGarageService() != null && !service.getId().equals(repairRequest.getGarageService().getId()))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Prestation différente");
             if (appointmentRepository.existsByRepairRequestIdAndStatusNot(repairRequest.getId(), AppointmentStatus.CANCELLED))
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Demande déjà planifiée");
+        } else if (request.vehicleListingId() != null) {
+            // Persist the request and the slot together so a conflict leaves no orphan request.
+            var vehicle = sales.findById(request.vehicleListingId()).vehicule();
+            repairRequest = new RepairRequest();
+            repairRequest.setGarageId(request.garageId());
+            repairRequest.setCustomerId(CurrentUser.id());
+            repairRequest.setGarageService(service);
+            repairRequest.setVehicleListingId(request.vehicleListingId());
+            repairRequest.setProblemDescription(request.notes() == null || request.notes().isBlank()
+                    ? service.getName() : request.notes());
+            repairRequest.setVehicle(toVehicle(new VehicleRequest(vehicle.marque(), vehicle.modele(),
+                    vehicle.annee(), vehicle.immatriculation(), vehicle.kilometrage()), null));
+            repairRequestRepository.save(repairRequest);
         }
         MaintenanceAppointment appointment = new MaintenanceAppointment();
 		appointment.setCustomerId(CurrentUser.id());
@@ -204,6 +227,12 @@ public class AppointmentService {
 					"Rendez-vous au statut " + appointment.getStatus() + ": annulation impossible");
 		}
 		appointment.setStatus(AppointmentStatus.CANCELLED);
+        var request = appointment.getRepairRequest();
+        if (request != null && request.getStatus() != RepairRequestStatus.REJECTED) {
+            var previous = request.getStatus();
+            request.setStatus(RepairRequestStatus.CANCELLED);
+            publisher.publishStatusChanged(request, previous);
+        }
 		MaintenanceAppointment saved = appointmentRepository.save(appointment);
 		publisher.publishAppointmentCancelled(saved);
 		log.info("Rendez-vous {} annule", saved.getId());
@@ -267,7 +296,7 @@ public class AppointmentService {
 	}
 
 	public record AppointmentRequest(UUID customerId, UUID garageId, UUID garageServiceId, UUID repairRequestId,
-			LocalDateTime scheduledAt, String notes, Boolean confirmLowRating, VehicleRequest vehicle) {
+			LocalDateTime scheduledAt, String notes, Boolean confirmLowRating, VehicleRequest vehicle, Long vehicleListingId) {
 	}
 
 	public record AppointmentResponse(UUID id, UUID customerId, UUID garageId, String garageName,

@@ -10,13 +10,13 @@ import tn.esprit.autoworld.vehiclesales.entity.StatutOffre;
 
 public interface OffreAchatRepository extends JpaRepository<OffreAchat, Long> {
 
-	List<OffreAchat> findByAnnonceIdOrderByDateOffreDesc(Long annonceId);
+	List<OffreAchat> findByAnnonce_IdOrderByDateOffreDesc(Long annonceId);
 
-	Optional<OffreAchat> findByIdAndAnnonceId(Long id, Long annonceId);
+	Optional<OffreAchat> findByIdAndAnnonce_Id(Long id, Long annonceId);
 
-	List<OffreAchat> findByAnnonceIdAndStatut(Long annonceId, StatutOffre statut);
+	List<OffreAchat> findByAnnonce_IdAndStatut(Long annonceId, StatutOffre statut);
 
-	Optional<OffreAchat> findFirstByAnnonceIdAndStatut(Long annonceId, StatutOffre statut);
+	Optional<OffreAchat> findFirstByAnnonce_IdAndStatut(Long annonceId, StatutOffre statut);
 
-	List<OffreAchat> findByAnnonceIdAndAcheteurIdAndStatut(Long annonceId, Long acheteurId, StatutOffre statut);
+	List<OffreAchat> findByAnnonce_IdAndAcheteurIdAndStatut(Long annonceId, Long acheteurId, StatutOffre statut);
 }

@@ -92,7 +92,7 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 					+ ReglesVente.montant(minimum));
 		}
 
-		offreRepository.findByAnnonceIdAndAcheteurIdAndStatut(annonceId, request.acheteurId(), StatutOffre.EN_ATTENTE)
+		offreRepository.findByAnnonce_IdAndAcheteurIdAndStatut(annonceId, request.acheteurId(), StatutOffre.EN_ATTENTE)
 				.forEach(ancienne -> ancienne.setStatut(StatutOffre.EXPIREE));
 
 		OffreAchat offre = offreRepository.save(OffreAchat.builder()
@@ -114,7 +114,7 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 	public List<OffreResponse> offres(Long annonceId) {
 		Long seller = annonceService.findById(annonceId).getVendeurId();
         Long viewer = BuyerProfile.id();
-        return offreRepository.findByAnnonceIdOrderByDateOffreDesc(annonceId).stream()
+        return offreRepository.findByAnnonce_IdOrderByDateOffreDesc(annonceId).stream()
                 .filter(o -> viewer.equals(seller) || viewer.equals(o.getAcheteurId()))
                 .map(OffreResponse::from).toList();
 	}
@@ -154,7 +154,7 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 				});
 
 		offre.setStatut(StatutOffre.ACCEPTEE);
-		List<OffreAchat> refusees = offreRepository.findByAnnonceIdAndStatut(annonceId, StatutOffre.EN_ATTENTE).stream()
+		List<OffreAchat> refusees = offreRepository.findByAnnonce_IdAndStatut(annonceId, StatutOffre.EN_ATTENTE).stream()
 				.filter(autre -> !autre.getId().equals(offreId))
 				.toList();
 		refusees.forEach(autre -> autre.setStatut(StatutOffre.REFUSEE));
@@ -188,7 +188,7 @@ public class OffreAchatServiceImpl implements OffreAchatService {
 	}
 
 	private OffreAchat trouverOffre(Long annonceId, Long offreId) {
-		return offreRepository.findByIdAndAnnonceId(offreId, annonceId)
+		return offreRepository.findByIdAndAnnonce_Id(offreId, annonceId)
 				.orElseThrow(() -> new ResourceNotFoundException("Offre " + offreId + " introuvable sur l'annonce " + annonceId));
 	}
 }
