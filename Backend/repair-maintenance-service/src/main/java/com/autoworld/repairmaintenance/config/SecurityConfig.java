@@ -29,10 +29,15 @@ public class SecurityConfig {
 		http
 				.csrf(csrf -> csrf.disable())
 				.authorizeHttpRequests(auth -> auth
-						.requestMatchers("/actuator/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
+						.requestMatchers("/actuator/health", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html")
 						.permitAll()
 						.requestMatchers(HttpMethod.DELETE, "/api/**").hasRole("ADMIN")
-						.anyRequest().authenticated())
+						.requestMatchers(HttpMethod.POST, "/api/garage-services/**", "/api/workshop/services/**", "/api/service-categories",
+                                "/api/appointments/*/quote", "/api/appointments/*/intervention",
+                                "/api/repair-requests/*/quote", "/api/repair-requests/*/estimate").hasAnyRole("PRO", "ADMIN")
+                        .requestMatchers(HttpMethod.PUT, "/api/garage-services/**", "/api/workshop/services/**", "/api/service-categories/**",
+                                "/api/appointments/*/status", "/api/repair-requests/*").hasAnyRole("PRO", "ADMIN")
+                        .anyRequest().authenticated())
 				.oauth2ResourceServer(oauth -> oauth
 						.jwt(jwt -> jwt.jwtAuthenticationConverter(jwtAuthConverter())));
 		return http.build();

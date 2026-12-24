@@ -8,12 +8,9 @@ import java.util.UUID;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.amqp.AmqpException;
-import org.springframework.amqp.core.Message;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
 import org.springframework.beans.factory.annotation.Value;
-import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
-import org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken;
 import org.springframework.stereotype.Component;
 
 import com.autoworld.repairmaintenance.domain.MaintenanceAppointment;
@@ -33,7 +30,7 @@ public class RepairEventsPublisher {
 
 	private static final Logger log = LoggerFactory.getLogger(RepairEventsPublisher.class);
 
-	public static final String AUTH_HEADER = "Authorization";
+
 
 	private final RabbitTemplate rabbitTemplate;
 
@@ -75,7 +72,7 @@ public class RepairEventsPublisher {
 			rabbitTemplate.convertAndSend(RabbitConfig.DELAY_EXCHANGE, RabbitConfig.REMINDER_ROUTING_KEY, event,
 					message -> {
 						message.getMessageProperties().setExpiration(Long.toString(ttl));
-						addBearerToken(message);
+
 						return message;
 					});
 			log.info("Rappel planifie pour le rendez-vous {} dans {} s (delai {} min)", appointment.getId(),
@@ -86,26 +83,22 @@ public class RepairEventsPublisher {
 		}
 	}
 
-	/** Le rappel est un traitement differe sans SecurityContext : on reutilise le jeton recu dans l'en-tete AMQP. */
-	public void publishReminder(MaintenanceAppointment appointment, UUID eventId, String authorization) {
+
+	public void publishReminder(MaintenanceAppointment appointment, UUID eventId, String actor) {
 		AppointmentReminderEvent event = new AppointmentReminderEvent(eventId, appointment.getId(),
 				appointment.getCustomerId(), appointment.getGarageId(), appointment.getScheduledAt(), Instant.now());
-		send(RabbitConfig.REPAIR_EXCHANGE, RabbitConfig.APPOINTMENT_REMINDER_KEY, event, authorization);
+		send(RabbitConfig.REPAIR_EXCHANGE, RabbitConfig.APPOINTMENT_REMINDER_KEY, event, actor);
 	}
 
 	private void send(String exchange, String routingKey, Object payload) {
-		send(exchange, routingKey, payload, null);
+		send(exchange, routingKey, payload, SecurityContextHolder.getContext().getAuthentication().getName());
 	}
 
-	private void send(String exchange, String routingKey, Object payload, String authorization) {
+	private void send(String exchange, String routingKey, Object payload, String actor) {
 		try {
 			rabbitTemplate.convertAndSend(exchange, routingKey, payload, message -> {
-				if (authorization != null) {
-					message.getMessageProperties().setHeader(AUTH_HEADER, authorization);
-				} else {
-					addBearerToken(message);
-				}
-				return message;
+				if (actor != null) message.getMessageProperties().setHeader("actor", actor);
+                return message;
 			});
 			log.info("Evenement publie: exchange={} routingKey={} payload={}", exchange, routingKey, payload);
 		} catch (AmqpException ex) {
@@ -114,13 +107,4 @@ public class RepairEventsPublisher {
 		}
 	}
 
-	/** Atelier 5 : propage le jeton Bearer de l'utilisateur courant dans les en-tetes AMQP. */
-	private void addBearerToken(Message message) {
-		Authentication auth = SecurityContextHolder.getContext().getAuthentication();
-		if (auth instanceof JwtAuthenticationToken jwtAuth) {
-			message.getMessageProperties().setHeader(AUTH_HEADER,
-					"Bearer " + jwtAuth.getToken().getTokenValue());
-		}
 	}
-
-}

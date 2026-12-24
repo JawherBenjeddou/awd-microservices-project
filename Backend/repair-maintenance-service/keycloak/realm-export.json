@@ -17,6 +17,9 @@
       {
         "name": "ADMIN",
         "description": "Administrateur AutoWorld : suppression (DELETE) en plus des droits USER"
+      },
+      {
+        "name": "PRO"
       }
     ]
   },
@@ -31,10 +34,43 @@
       "directAccessGrantsEnabled": true,
       "implicitFlowEnabled": false,
       "serviceAccountsEnabled": false,
-      "redirectUris": ["*"],
-      "webOrigins": ["*"],
-      "defaultClientScopes": ["web-origins", "acr", "profile", "roles", "email"],
-      "optionalClientScopes": ["address", "phone", "offline_access", "microprofile-jwt"]
+      "redirectUris": [
+        "http://localhost:4200/"
+      ],
+      "webOrigins": [
+        "http://localhost:4200"
+      ],
+      "defaultClientScopes": [
+        "web-origins",
+        "acr",
+        "profile",
+        "roles",
+        "email"
+      ],
+      "optionalClientScopes": [
+        "address",
+        "phone",
+        "offline_access",
+        "microprofile-jwt"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/"
+      },
+      "protocolMappers": [
+        {
+          "name": "profile_id",
+          "protocol": "openid-connect",
+          "protocolMapper": "oidc-usermodel-attribute-mapper",
+          "config": {
+            "user.attribute": "profile_id",
+            "claim.name": "profile_id",
+            "jsonType.label": "long",
+            "access.token.claim": "true",
+            "id.token.claim": "true"
+          }
+        }
+      ]
     }
   ],
   "users": [
@@ -46,10 +82,21 @@
       "firstName": "Utilisateur",
       "lastName": "AutoWorld",
       "credentials": [
-        { "type": "password", "value": "password", "temporary": false }
+        {
+          "type": "password",
+          "value": "password",
+          "temporary": false
+        }
       ],
-      "realmRoles": ["USER"],
-      "requiredActions": []
+      "realmRoles": [
+        "USER"
+      ],
+      "requiredActions": [],
+      "attributes": {
+        "profile_id": [
+          "2"
+        ]
+      }
     },
     {
       "username": "admin",
@@ -59,10 +106,23 @@
       "firstName": "Admin",
       "lastName": "AutoWorld",
       "credentials": [
-        { "type": "password", "value": "admin", "temporary": false }
+        {
+          "type": "password",
+          "value": "admin",
+          "temporary": false
+        }
       ],
-      "realmRoles": ["USER", "ADMIN"],
-      "requiredActions": []
+      "realmRoles": [
+        "USER",
+        "ADMIN",
+        "PRO"
+      ],
+      "requiredActions": [],
+      "attributes": {
+        "profile_id": [
+          "1"
+        ]
+      }
     }
   ]
 }

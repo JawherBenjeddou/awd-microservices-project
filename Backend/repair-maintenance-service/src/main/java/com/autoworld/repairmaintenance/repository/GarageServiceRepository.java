@@ -9,6 +9,10 @@ import com.autoworld.repairmaintenance.domain.GarageService;
 
 public interface GarageServiceRepository extends JpaRepository<GarageService, UUID> {
 
-	List<GarageService> findByGarageId(UUID garageId);
+	@org.springframework.data.jpa.repository.Lock(jakarta.persistence.LockModeType.PESSIMISTIC_WRITE)
+    @org.springframework.data.jpa.repository.Query("select s from GarageService s where s.garageId = ?1 order by s.id")
+    List<GarageService> lockGarage(UUID garageId);
+
+    List<GarageService> findByGarageId(UUID garageId);
 
 }

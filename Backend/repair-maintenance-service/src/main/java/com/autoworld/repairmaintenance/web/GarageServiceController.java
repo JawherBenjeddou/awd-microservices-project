@@ -22,7 +22,7 @@ import com.autoworld.repairmaintenance.repository.GarageServiceRepository;
 import com.autoworld.repairmaintenance.repository.ServiceCategoryRepository;
 
 @RestController
-@RequestMapping("/api/garage-services")
+@RequestMapping({"/api/garage-services", "/api/workshop/services"})
 public class GarageServiceController {
 
 	private final GarageServiceRepository repository;
@@ -79,7 +79,10 @@ public class GarageServiceController {
 		if (request.basePrice().signum() < 0) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "basePrice doit etre positif");
 		}
-		service.setGarageId(request.garageId());
+		if (request.estimatedDurationMinutes() != null &&
+                (request.estimatedDurationMinutes() <= 0 || request.estimatedDurationMinutes() > 540))
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Durée invalide");
+        if (request.garageId() != null) service.setGarageId(request.garageId());
 		service.setName(request.name().trim());
 		service.setDescription(request.description());
 		service.setBasePrice(request.basePrice());

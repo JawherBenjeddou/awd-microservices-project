@@ -1,6 +1,7 @@
 package com.autoworld.repairmaintenance.web;
 
 import java.math.BigDecimal;
+import com.autoworld.repairmaintenance.service.CurrentUser;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
@@ -56,6 +57,7 @@ public class RepairRequestController {
 	@GetMapping
 	public List<RepairRequestResponse> list() {
 		return repository.findAll().stream()
+                .filter(entity -> CurrentUser.professional() || CurrentUser.id().equals(entity.getCustomerId()))
 				.sorted((a, b) -> b.getCreatedAt().compareTo(a.getCreatedAt()))
 				.map(entity -> RepairRequestResponse.from(entity, null))
 				.toList();
@@ -64,6 +66,7 @@ public class RepairRequestController {
 	@GetMapping("/{id}")
 	public RepairRequestResponse get(@PathVariable UUID id) {
 		RepairRequest entity = find(id);
+		CurrentUser.check(entity.getCustomerId());
 		return RepairRequestResponse.from(entity, fetchListing(entity));
 	}
 
@@ -117,15 +120,15 @@ public class RepairRequestController {
 		if (request.problemDescription() == null || request.problemDescription().isBlank()) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La description du probleme est obligatoire");
 		}
-		entity.setCustomerId(request.customerId());
+		if (creating) entity.setCustomerId(CurrentUser.id());
 		entity.setGarageId(request.garageId());
 		entity.setVehicleListingId(request.vehicleListingId());
 		entity.setProblemDescription(request.problemDescription().trim());
 		entity.setUrgency(request.urgency() == null ? UrgencyLevel.MEDIUM : request.urgency());
-		if (request.status() != null) {
+		if (!creating && request.status() != null) {
 			entity.setStatus(request.status());
 		}
-		entity.setQuotedPrice(request.quotedPrice());
+		if (!creating) entity.setQuotedPrice(request.quotedPrice());
 		entity.setCurrency(request.currency());
 		entity.setGarageComment(request.garageComment());
 		entity.setGarageService(resolveGarageService(request.garageServiceId()));
@@ -135,7 +138,13 @@ public class RepairRequestController {
 		else if (creating) {
 			entity.setVehicle(new VehicleInfo());
 		}
-		return fetchListing(entity);
+		ListingDto listing = fetchListing(entity);
+        if (listing != null && listing.vehicule() != null && request.vehicle() == null) {
+            var v = listing.vehicule();
+            entity.setVehicle(toVehicleInfo(new VehicleInfoRequest(v.marque(), v.modele(), v.annee(),
+                    v.immatriculation(), v.kilometrage())));
+        }
+        return listing;
 	}
 
 	/** Atelier 3 - appel synchrone OpenFeign ; les erreurs sont traduites par RemoteServiceExceptionHandler. */

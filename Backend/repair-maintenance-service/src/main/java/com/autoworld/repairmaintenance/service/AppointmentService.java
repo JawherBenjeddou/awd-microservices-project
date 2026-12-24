@@ -2,6 +2,9 @@ package com.autoworld.repairmaintenance.service;
 
 import java.math.BigDecimal;
 import java.time.Instant;
+import java.time.LocalDate;
+import org.springframework.transaction.annotation.Transactional;
+import com.autoworld.repairmaintenance.domain.RepairRequestStatus;
 import java.time.LocalDateTime;
 import java.util.List;
 import java.util.UUID;
@@ -64,16 +67,37 @@ public class AppointmentService {
 
 	public List<AppointmentResponse> list() {
 		return appointmentRepository.findAll().stream()
+                .filter(a -> CurrentUser.professional() || CurrentUser.id().equals(a.getCustomerId()))
 				.sorted((a, b) -> b.getScheduledAt().compareTo(a.getScheduledAt()))
 				.map(appointment -> AppointmentResponse.from(appointment, null, null))
 				.toList();
 	}
 
 	public AppointmentResponse get(UUID id) {
-		return AppointmentResponse.from(find(id), null, null);
+		MaintenanceAppointment appointment = find(id);
+        CurrentUser.check(appointment.getCustomerId());
+        return AppointmentResponse.from(appointment, null, null);
 	}
 
-	public AppointmentResponse create(AppointmentRequest request) {
+	private boolean overlaps(UUID garage, LocalDateTime start, int minutes) {
+        return appointmentRepository.findByGarageIdAndStatusIn(garage, List.of(AppointmentStatus.CONFIRMED,
+                AppointmentStatus.IN_PROGRESS, AppointmentStatus.REQUESTED)).stream()
+                .anyMatch(a -> start.isBefore(a.getScheduledAt().plusMinutes(a.getDurationMinutes()))
+                        && a.getScheduledAt().isBefore(start.plusMinutes(minutes)));
+    }
+
+    public List<LocalDateTime> slots(UUID garage, UUID serviceId, LocalDate date) {
+        GarageService service = garageServiceRepository.findById(serviceId)
+                .filter(s -> garage.equals(s.getGarageId()) && s.isActive())
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        int duration = service.getEstimatedDurationMinutes();
+        return java.util.stream.IntStream.range(0, 18).mapToObj(n -> date.atTime(8, 0).plusMinutes(30L * n))
+                .filter(time -> time.isAfter(LocalDateTime.now()) && !time.plusMinutes(duration).isAfter(date.atTime(17, 0)))
+                .filter(time -> !overlaps(garage, time, duration)).toList();
+    }
+
+    @Transactional
+    public AppointmentResponse create(AppointmentRequest request) {
 		if (request.garageId() == null) {
 			throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "garageId est obligatoire");
 		}
@@ -131,8 +155,20 @@ public class AppointmentService {
 			}
 		}
 
-		MaintenanceAppointment appointment = new MaintenanceAppointment();
-		appointment.setCustomerId(request.customerId());
+		// All replicas lock the same garage rows in a stable order before checking overlaps.
+        garageServiceRepository.lockGarage(request.garageId());
+        if (overlaps(request.garageId(), request.scheduledAt(), service.getEstimatedDurationMinutes())) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Créneau déjà réservé");
+        }
+        if (repairRequest != null) {
+            CurrentUser.check(repairRequest.getCustomerId());
+            if (repairRequest.getGarageService() != null && !service.getId().equals(repairRequest.getGarageService().getId()))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Prestation différente");
+            if (appointmentRepository.existsByRepairRequestIdAndStatusNot(repairRequest.getId(), AppointmentStatus.CANCELLED))
+                throw new ResponseStatusException(HttpStatus.CONFLICT, "Demande déjà planifiée");
+        }
+        MaintenanceAppointment appointment = new MaintenanceAppointment();
+		appointment.setCustomerId(CurrentUser.id());
 		appointment.setGarageId(request.garageId());
 		appointment.setScheduledAt(request.scheduledAt());
 		appointment.setDurationMinutes(
@@ -143,7 +179,10 @@ public class AppointmentService {
 		appointment.setRepairRequest(repairRequest);
 		appointment.setVehicle(toVehicle(request.vehicle(), repairRequest));
 		MaintenanceAppointment saved = appointmentRepository.save(appointment);
-		publisher.scheduleReminder(saved);
+		org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                new org.springframework.transaction.support.TransactionSynchronization() {
+                    @Override public void afterCommit() { publisher.scheduleReminder(saved); }
+                });
 
 		log.info("F4 rendez-vous {} confirme pour le garage {} le {} (note {} / {} avis)", saved.getId(),
 				request.garageId(), saved.getScheduledAt(), rating == null ? null : rating.averageRating(),
@@ -151,8 +190,13 @@ public class AppointmentService {
 		return AppointmentResponse.from(saved, garage, rating);
 	}
 
-	public AppointmentResponse cancel(UUID id) {
-		MaintenanceAppointment appointment = find(id);
+	@Transactional
+    public AppointmentResponse cancel(UUID id) {
+        MaintenanceAppointment appointment = appointmentRepository.lockAppointment(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        CurrentUser.check(appointment.getCustomerId());
+        if (appointment.getStatus() == AppointmentStatus.IN_PROGRESS)
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Travaux en cours");
 		if (appointment.getStatus() == AppointmentStatus.CANCELLED
 				|| appointment.getStatus() == AppointmentStatus.COMPLETED
 				|| appointment.getStatus() == AppointmentStatus.NO_SHOW) {
@@ -166,7 +210,33 @@ public class AppointmentService {
 		return AppointmentResponse.from(saved, null, null);
 	}
 
-	private MaintenanceAppointment find(UUID id) {
+	@Transactional
+    public AppointmentResponse advance(UUID id, AppointmentStatus next, String work, Integer mileage) {
+        MaintenanceAppointment appointment = appointmentRepository.lockAppointment(id)
+                .orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND));
+        boolean start = next == AppointmentStatus.IN_PROGRESS && appointment.getStatus() == AppointmentStatus.CONFIRMED;
+        boolean finish = next == AppointmentStatus.COMPLETED && appointment.getStatus() == AppointmentStatus.IN_PROGRESS;
+        if (!start && !finish) throw new ResponseStatusException(HttpStatus.CONFLICT, "Transition impossible");
+        RepairRequest repair = appointment.getRepairRequest();
+        if (repair == null || (start && repair.getStatus() != RepairRequestStatus.ACCEPTED)
+                || (finish && repair.getStatus() != RepairRequestStatus.IN_PROGRESS))
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Vérifiez le devis et la demande associée");
+        if (finish) {
+            if (work == null || work.isBlank() || work.length() > 500 || mileage == null || mileage < 0)
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Travaux et kilométrage requis");
+            repair.setGarageComment(work);
+            if (repair.getVehicle() != null) repair.getVehicle().setMileageKm(mileage);
+            appointment.setNotes(work);
+            if (appointment.getVehicle() != null) appointment.getVehicle().setMileageKm(mileage);
+        }
+        var previous = repair.getStatus();
+        repair.setStatus(start ? RepairRequestStatus.IN_PROGRESS : RepairRequestStatus.COMPLETED);
+        appointment.setStatus(next);
+        publisher.publishStatusChanged(repair, previous);
+        return AppointmentResponse.from(appointment, null, null);
+    }
+
+    private MaintenanceAppointment find(UUID id) {
 		return appointmentRepository.findById(id).orElseThrow(() -> new ResponseStatusException(HttpStatus.NOT_FOUND,
 				"Rendez-vous introuvable: " + id));
 	}

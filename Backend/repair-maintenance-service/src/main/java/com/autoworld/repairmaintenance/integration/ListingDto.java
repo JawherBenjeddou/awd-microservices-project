@@ -11,7 +11,7 @@ public record ListingDto(Long id, Long vendeurId, String titre, String descripti
 
 	/** Atelier 4 - caracteristiques du vehicule necessaires a l'estimation et aux pieces. */
 	public record VehiculeDto(Long id, String marque, String modele, Integer annee, Integer kilometrage,
-			String carburant) {
+			String carburant, String immatriculation) {
 	}
 
 }
