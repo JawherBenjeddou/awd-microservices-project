@@ -58,4 +58,12 @@ public class Vehicule {
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
 	private Carburant carburant;
+
+	/**
+	 * License plate, e.g. "123 TU 4567". Optional. When present, the repair history is looked up
+	 * in MS3 by plate; otherwise by brand, model and year.
+	 */
+	@Size(max = 20)
+	@Column(length = 20)
+	private String immatriculation;
 }

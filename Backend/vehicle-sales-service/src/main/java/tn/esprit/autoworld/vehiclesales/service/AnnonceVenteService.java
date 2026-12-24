@@ -17,4 +17,7 @@ public interface AnnonceVenteService {
 	AnnonceVente update(Long id, AnnonceVente annonce);
 
 	void delete(Long id);
+
+	/** Async feature 3: confirms the sale of a reserved listing and publishes "vente.annonce.vendue". */
+	AnnonceVente vendre(Long id);
 }

@@ -15,6 +15,9 @@ What this service contains for the workshop:
 - one full CRUD, on sale listings (`AnnonceVente`), with the vehicle saved together with its listing
 - an Eureka client registered on both Eureka servers
 - Spring Boot Actuator: health, info, metrics, loggers
+- 4 synchronous features that call MS3 (repair) and MS6 (messaging) with OpenFeign through Eureka,
+  and 3 asynchronous features that publish events to RabbitMQ, consumed by MS6: see
+  [Communication with other microservices](#communication-with-other-microservices)
 
 ## Entities
 
@@ -155,10 +158,93 @@ Request body of POST and PUT:
 { "status": 404, "error": "Not Found", "message": "Listing 99 not found" }
 ```
 
+## Communication with other microservices
+
+MS1 talks to MS3 (`repair-maintenance-service`) and to the Messagerie module of MS6
+(`interaction-service`, Node.js). Synchronous calls use OpenFeign clients named after the
+Eureka service (`client/ReparationClient`, `client/MessagerieClient`): no address is hard-coded.
+Asynchronous events go to RabbitMQ. Proofs of every feature, with real requests, responses and
+console output: [../../Documentation/Preuves/MS1-communication/](../../Documentation/Preuves/MS1-communication/README.md).
+
+| # | Type | Feature | Endpoint | Talks to |
+|---|------|---------|----------|----------|
+| 1 | Sync, 1 service | Maintenance history and reliability score | `GET /api/listings/{id}/historique-entretien` | MS3 |
+| 2 | Sync, 1 service | Contact the seller (opens the conversation) | `POST /api/listings/{id}/contact` | MS6 |
+| 3 | Sync, 2 services | Book a pre-purchase inspection | `POST /api/listings/{id}/inspection` | MS3 + MS6 |
+| 4 | Sync, 2 services | Accept an offer | `PUT /api/listings/{id}/offres/{offreId}/accepter` | MS3 + MS6 |
+| 5 | Async | New offer → the seller sees it in the chat | `POST /api/listings/{id}/offres` | RabbitMQ → MS6 |
+| 6 | Async | Offer accepted → the other bidders are told | (same call as 4) | RabbitMQ → MS6 |
+| 7 | Async | Sale confirmed → every conversation is closed | `PUT /api/listings/{id}/vente` | RabbitMQ → MS6 |
+
+Also: `GET /api/listings/{id}/offres` (offers, newest first) and
+`PUT /api/listings/{id}/offres/{offreId}/refuser`.
+
+### Business rules
+
+- **1. History.** MS1 reads the MS3 repair requests and keeps those of the vehicle: same plate
+  (`vehicule.immatriculation`, spaces and case ignored), or same brand, model and year when the
+  listing has no plate. Score: 100, −20 per repair still open, −15 per HIGH repair, −5 per MEDIUM
+  one, never below 0. 80+ `EXCELLENT`, 60+ `BON`, 40+ `A_SURVEILLER`, below `RISQUE`; no record
+  gives `INCONNU`. Cancelled or rejected requests and pre-purchase inspections are listed but not
+  scored.
+- **2. Contact.** The listing must be `PUBLIEE` or `RESERVEE`, and the buyer must not be the
+  seller. MS6 returns the existing conversation if the buyer already wrote about this listing.
+- **3. Inspection.** Same checks as 2; the garage service (`garageServiceId`, from
+  `GET /api/garage-services` on MS3) must exist and be active. MS1 creates the request in MS3 with
+  the vehicle of the listing, then posts a system message to the seller in MS6. If MS6 fails, the
+  MS3 request is deleted again (compensation) and the call returns 503.
+- **4. Accept an offer.** The listing must be `PUBLIEE` and the offer `EN_ATTENTE`. MS3 must have
+  no repair `ACCEPTED` or `IN_PROGRESS` for the vehicle: a car at the garage cannot be promised.
+  The offer becomes `ACCEPTEE`, every other pending offer `REFUSEE`, the listing `RESERVEE`, and
+  the buyer is told in MS6. The MS6 call runs inside the database transaction: if MS6 fails,
+  nothing is saved.
+- **5. Offer.** The listing must be `PUBLIEE`; the offer cannot exceed the price, must equal it
+  when the price is not negotiable, and must be at least 70 % of it otherwise. A buyer has one
+  pending offer per listing: a new one turns the previous one `EXPIREE`.
+- **7. Sale.** Only a `RESERVEE` listing (an accepted offer) can be sold; it becomes `VENDUE` at
+  the accepted price. `RESERVEE` and `VENDUE` cannot be set through `POST` or `PUT`.
+
+Errors: 409 when a business rule refuses the operation, 503 (with a `service` field) when MS3 or
+MS6 does not answer.
+
+```json
+{ "status": 409, "error": "Conflict", "message": "Le vehicule est en reparation (demande MS3 ..., statut IN_PROGRESS) : impossible de reserver la vente avant la fin des travaux" }
+```
+
+### RabbitMQ events
+
+MS1 publishes JSON events on the topic exchange `autoworld.vente`, **after** the database commit
+(`messaging/VenteEventPublisher`, a `@TransactionalEventListener`). If RabbitMQ is down the change
+stays saved and the failure is logged. MS1 also declares the queues and bindings, so an event
+published while MS6 is stopped waits in its queue.
+
+| Routing key | Queue (consumed by MS6) | Main fields |
+|-------------|-------------------------|-------------|
+| `vente.offre.creee` | `messagerie.offre-creee` | `offreId`, `annonceId`, `vendeurId`, `acheteurId`, `montant`, `prixAffiche`, `ecartPourcentage`, `message` |
+| `vente.offre.acceptee` | `messagerie.offre-acceptee` | `annonceId`, `acheteurRetenuId`, `montantAccepte`, `offresRefusees[]` (`offreId`, `acheteurId`, `montant`) |
+| `vente.annonce.vendue` | `messagerie.annonce-vendue` | `annonceId`, `vendeurId`, `acheteurId`, `prixVente`, `dateVente` |
+
+Every event carries an `evenementId` (UUID); MS6 uses it to ignore an event delivered twice.
+
+### Ids between services
+
+MS3 identifies customers with a UUID, MS1 with the numeric profile id. MS1 sends user `7` to MS3
+as `00000000-0000-0000-0000-000000000007`.
+
 ## Run
 
 Start MySQL (XAMPP) and the two Eureka servers first: see
-[../eureka-server/README.md](../eureka-server/README.md).
+[../eureka-server/README.md](../eureka-server/README.md). For the features that talk to other
+services, also start RabbitMQ (`localhost:5672`, user `guest` / `guest`), MS3 and MS6. MS1 starts
+without them; the features that need a missing service answer 503.
+
+| RabbitMQ | Install | Start |
+|----------|---------|-------|
+| Windows | Erlang, then RabbitMQ installers (see the workshop) | `rabbitmq-service start` |
+| macOS | `brew install rabbitmq` | `brew services start rabbitmq` |
+
+Management UI: http://localhost:15672 (guest / guest). Override the broker with the
+`RABBITMQ_HOST`, `RABBITMQ_PORT`, `RABBITMQ_USER` and `RABBITMQ_PASSWORD` environment variables.
 
 ```bash
 cd Backend/vehicle-sales-service
@@ -295,11 +381,16 @@ DB-down test (screenshots 8 and 9):
 src/main/java/tn/esprit/autoworld/vehiclesales/
   entity/       the 5 JPA entities and their enums
   repository/   Spring Data JPA repositories
-  service/      AnnonceVenteService, impl/ holds its implementation
-  controller/   AnnonceVenteController (CRUD + hello)
-  exception/    ResourceNotFoundException and GlobalExceptionHandler (400 / 404)
-src/main/resources/application.properties   database, Eureka and Actuator settings
-postman_collection.json                     the CRUD and hello requests
+  service/      AnnonceVenteService, OffreAchatService, HistoriqueEntretienService,
+                MiseEnRelationService; impl/ holds the implementations and the business rules
+  controller/   AnnonceVenteController (CRUD + hello), OffreAchatController,
+                AnnonceInteractionController (history, contact, inspection, sale)
+  dto/          request and response records of the new endpoints
+  client/       OpenFeign clients of MS3 and MS6, their DTOs, AppelDistant (error translation)
+  messaging/    RabbitMQ exchange/queues, the 3 events, VenteEventPublisher
+  exception/    GlobalExceptionHandler (400 / 404 / 409 / 503)
+src/main/resources/application.properties   database, Eureka, OpenFeign, RabbitMQ and Actuator settings
+postman_collection.json                     CRUD, hello, and the 7 inter-service features
 .run/                                       IntelliJ run configurations for 8081 and 8091
 ```
 
@@ -314,3 +405,6 @@ A request goes controller → service → repository → database.
 | Warning `HHH000511: The 5.5.5 version for MySQLDialect is no longer supported` | Expected with XAMPP: it ships MariaDB, which reports itself this way. The service works. |
 | `Port 8081 was already in use` | An instance is already running. Stop it or start this one on 8091. |
 | Instance missing on one Eureka dashboard | Wait about 30 s for replication, then refresh. |
+| 503 `Le service MS3 Reparation est indisponible` (or MS6) | The other service is stopped or not yet in Eureka. Start it and wait about 30 s. |
+| `[RabbitMQ] Publication impossible` in the log | RabbitMQ is not running. The change is saved, but MS6 was not told. Start RabbitMQ. |
+| `PRECONDITION_FAILED - inequivalent arg` at startup | A queue or exchange was declared with other settings. Delete it in the RabbitMQ UI and restart. |

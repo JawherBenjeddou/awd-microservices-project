@@ -10,6 +10,8 @@ import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 
+import feign.FeignException;
+
 @RestControllerAdvice
 public class GlobalExceptionHandler {
 
@@ -37,6 +39,29 @@ public class GlobalExceptionHandler {
 	@ResponseStatus(HttpStatus.BAD_REQUEST)
 	public Map<String, Object> handleUnreadableBody(HttpMessageNotReadableException ex) {
 		return body(HttpStatus.BAD_REQUEST, "Request body is missing or malformed");
+	}
+
+	/** A business rule refuses the operation (wrong status, seller buying his own car...) -> 409. */
+	@ExceptionHandler(RegleMetierException.class)
+	@ResponseStatus(HttpStatus.CONFLICT)
+	public Map<String, Object> handleBusinessRule(RegleMetierException ex) {
+		return body(HttpStatus.CONFLICT, ex.getMessage());
+	}
+
+	/** MS3 or MS6 did not answer -> 503, with the name of the missing service. */
+	@ExceptionHandler(ServiceIndisponibleException.class)
+	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+	public Map<String, Object> handleServiceUnavailable(ServiceIndisponibleException ex) {
+		Map<String, Object> body = body(HttpStatus.SERVICE_UNAVAILABLE, ex.getMessage());
+		body.put("service", ex.getService());
+		return body;
+	}
+
+	/** A Feign error no service method translated (should not happen) -> 503. */
+	@ExceptionHandler(FeignException.class)
+	@ResponseStatus(HttpStatus.SERVICE_UNAVAILABLE)
+	public Map<String, Object> handleFeign(FeignException ex) {
+		return body(HttpStatus.SERVICE_UNAVAILABLE, "Appel a un autre microservice en echec (HTTP " + ex.status() + ")");
 	}
 
 	private Map<String, Object> body(HttpStatus status, String message) {
