@@ -5,6 +5,7 @@ import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 
 import com.fasterxml.jackson.annotation.JsonIgnore;
+import com.fasterxml.jackson.annotation.JsonProperty;
 
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
@@ -18,6 +19,7 @@ import jakarta.persistence.JoinColumn;
 import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.Table;
+import jakarta.persistence.UniqueConstraint;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -25,7 +27,9 @@ import lombok.NoArgsConstructor;
 import lombok.Setter;
 
 @Entity
-@Table(name = "offre_achat")
+// A buyer makes at most one offer per listing.
+@Table(name = "offre_achat", uniqueConstraints = @UniqueConstraint(name = "uk_offre_acheteur_annonce", columnNames = {
+		"acheteur_id", "annonce_id" }))
 @Getter
 @Setter
 @NoArgsConstructor
@@ -58,6 +62,12 @@ public class OffreAchat {
 	@JoinColumn(name = "annonce_id", nullable = false)
 	@JsonIgnore
 	private AnnonceVente annonce;
+
+	/** Id of the listing, shown in JSON instead of the whole listing. */
+	@JsonProperty("annonceId")
+	public Long getAnnonceId() {
+		return annonce == null ? null : annonce.getId();
+	}
 
 	@PrePersist
 	void onCreate() {

@@ -14,6 +14,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -33,22 +34,26 @@ public class Vehicule {
 	@GeneratedValue(strategy = GenerationType.IDENTITY)
 	private Long id;
 
+	@Schema(example = "Renault")
 	@NotBlank
 	@Size(max = 60)
 	@Column(nullable = false, length = 60)
 	private String marque;
 
+	@Schema(example = "Clio 5")
 	@NotBlank
 	@Size(max = 60)
 	@Column(nullable = false, length = 60)
 	private String modele;
 
+	@Schema(example = "2020")
 	@NotNull
 	@Min(1900)
 	@Max(2100)
 	@Column(nullable = false)
 	private Integer annee;
 
+	@Schema(example = "61000")
 	@NotNull
 	@PositiveOrZero
 	@Column(nullable = false)

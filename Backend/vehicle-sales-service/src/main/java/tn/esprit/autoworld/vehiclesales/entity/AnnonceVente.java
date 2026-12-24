@@ -28,6 +28,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Positive;
 import jakarta.validation.constraints.Size;
+import io.swagger.v3.oas.annotations.media.Schema;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
 import lombok.Getter;
@@ -48,20 +49,24 @@ public class AnnonceVente {
 	private Long id;
 
 	/** Seller profile id in MS5 (profiles). External reference: no foreign key. */
+	@Schema(description = "Seller profile id in MS5 (1, 2 or 3 exist)", example = "2")
 	@NotNull
 	@Positive
 	@Column(nullable = false)
 	private Long vendeurId;
 
+	@Schema(example = "Renault Clio 5 - tres bon etat")
 	@NotBlank
 	@Size(max = 150)
 	@Column(nullable = false, length = 150)
 	private String titre;
 
+	@Schema(example = "Premiere main")
 	@Size(max = 2000)
 	@Column(length = 2000)
 	private String description;
 
+	@Schema(example = "48500")
 	@NotNull
 	@Positive
 	@Column(nullable = false, precision = 12, scale = 2)
@@ -71,6 +76,7 @@ public class AnnonceVente {
 	private boolean negociable;
 
 	/** Optional in a request: BROUILLON when missing. */
+	@Schema(description = "PUBLIEE = open to offers", example = "PUBLIEE")
 	@Enumerated(EnumType.STRING)
 	@Column(nullable = false, length = 20)
 	private StatutAnnonce statut;

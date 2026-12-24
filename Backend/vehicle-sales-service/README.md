@@ -15,6 +15,8 @@ What this service contains for the workshop:
 - one full CRUD, on sale listings (`AnnonceVente`), with the vehicle saved together with its listing
 - an Eureka client registered on both Eureka servers
 - Spring Boot Actuator: health, info, metrics, loggers
+- Workshop 3: synchronous calls to MS5 with OpenFeign, purchase offers with business rules
+  (see [Workshop 3](#workshop-3--synchronous-communication-with-openfeign))
 
 ## Entities
 
@@ -154,6 +156,93 @@ Request body of POST and PUT:
 ```json
 { "status": 404, "error": "Not Found", "message": "Listing 99 not found" }
 ```
+
+## Workshop 3 — synchronous communication with OpenFeign
+
+MS1 is the **consumer**: a purchase offer links a buyer and a listing. The listing is stored by
+MS1, but the buyer and the seller are profiles owned by MS5 (`profiles-professionals-service`).
+MS1 reads them over HTTP with OpenFeign, finding MS5 by its Eureka name.
+
+| Workshop (candidature) | AutoWorld |
+|------------------------|-----------|
+| `candidature` (consumer, :8085) | MS1 `vehicle-sales-service` (:8081) |
+| `candidat` (provider) | MS5 `profiles-professionals-service` (:8085, H2): `GET /api/profiles/{id}` |
+| `job` with `available` | `AnnonceVente` with `statut = PUBLIEE` (local to MS1) |
+| `Application` | `OffreAchat` (`acheteurId` = MS5 id, no foreign key) |
+| `/mic3/candidature/applications` | `/api/offers` |
+
+```
+Client ──POST /api/offers──▶ MS1 :8081 ──Feign GET http://profiles-professionals-service/api/profiles/{id}──▶ MS5 :8085
+                               │  ▲                                                                       │
+                               │  └──────── registry fetch (every 30 s) ────── Eureka :8761 ◀── register + heartbeat
+                               └──▶ MySQL sales_db (listings, offers)
+```
+
+### Pieces
+
+| File | Role |
+|------|------|
+| `VehicleSalesServiceApplication` | `@EnableFeignClients` |
+| `client/ProfileClient` | `@FeignClient(name = "profiles-professionals-service")`, `GET /api/profiles/{id}`. No URL, no port. |
+| `client/dto/ProfileDto` | Record with the JSON keys of MS5: `id, firstName, lastName, email, phone, city` |
+| `dto/OffreAchatRequest`, `OffreAchatUpdateRequest`, `OffreAchatDetails` | Request bodies and the enriched response |
+| `service/impl/OffreAchatServiceImpl` | The 5 rules |
+| `controller/OffreAchatController` | `/api/offers` |
+| `exception/GlobalExceptionHandler` | Maps remote errors to 404 / 502 / 503 |
+
+`OffreAchat` has a unique constraint on `(acheteur_id, annonce_id)`.
+
+### Rules applied when an offer is created
+
+| # | Rule | Otherwise |
+|---|------|-----------|
+| 1 | The buyer exists in MS5 (`ProfileClient`) | 404 |
+| 2 | The listing exists | 404 |
+| 3 | The listing is open to offers (`statut = PUBLIEE`) | 409 |
+| 4 | A buyer makes only one offer per listing | 409 |
+| 5 | `dateOffre` is not in the future (now when missing) | 400 |
+
+### Endpoints
+
+| Method | Path | What it does |
+|--------|------|--------------|
+| GET    | `/api/offers/profiles/{id}` | Demo: one profile read from MS5 through Feign |
+| GET    | `/api/offers?acheteurId=&annonceId=` | Lists offers, both filters optional |
+| GET    | `/api/offers/{id}` | One offer with its listing, buyer and seller (2 Feign calls) |
+| POST   | `/api/offers` | Makes an offer (rules 1 to 5) → 201 |
+| PUT    | `/api/offers/{id}` | Changes `montant`, `message` or `dateOffre` |
+| DELETE | `/api/offers/{id}` | Withdraws an offer → 204 |
+
+```json
+POST /api/offers
+{ "acheteurId": 1, "annonceId": 1, "montant": 46000, "message": "Interested", "dateOffre": "2026-12-01T09:00:00" }
+```
+
+### Remote errors
+
+| Situation | Exception | Answer of MS1 |
+|-----------|-----------|---------------|
+| Unknown profile in MS5 | `FeignException.NotFound` | 404 |
+| MS5 stopped but still in the registry (connection refused, timeout) | `RetryableException` | 503 |
+| MS5 absent from Eureka (load balancer has no instance) | `FeignException` (status 503) | 503 |
+| MS5 JSON cannot be read into `ProfileDto` | `DecodeException` | 502 |
+
+Feign logs each call (`logger-level=basic`):
+`[ProfileClient#findById] ---> GET http://profiles-professionals-service/api/profiles/1 HTTP/1.1`
+
+### Tests
+
+Startup order: MySQL, Eureka, MS5, MS1. Wait until both services show on http://localhost:8761/.
+Create one listing with `"statut":"PUBLIEE"` and one left as `BROUILLON` first.
+
+| # | Scenario | Expected |
+|---|----------|----------|
+| 1 | Offer by buyer 1 on the published listing | 201 Created |
+| 2 | Same buyer, same listing again | 409 Conflict |
+| 3 | Offer on a `BROUILLON` listing, or after PUT `"statut":"RETIREE"` | 409 Conflict |
+| 4 | Offer with `acheteurId` 99 | 404 Not Found |
+| 5 | Stop MS5, then make an offer | 503 Service Unavailable |
+| 6 | Look at the MS1 console | `---> GET http://profiles-professionals-service/...` lines |
 
 ## Run
 
