@@ -91,7 +91,16 @@ public class RepairEventsPublisher {
 	}
 
 	private void send(String exchange, String routingKey, Object payload) {
-		send(exchange, routingKey, payload, SecurityContextHolder.getContext().getAuthentication().getName());
+		var auth = SecurityContextHolder.getContext().getAuthentication();
+        String actor = auth == null ? "system" : auth.getName();
+        if (org.springframework.transaction.support.TransactionSynchronizationManager.isSynchronizationActive()) {
+            org.springframework.transaction.support.TransactionSynchronizationManager.registerSynchronization(
+                    new org.springframework.transaction.support.TransactionSynchronization() {
+                        @Override public void afterCommit() { send(exchange, routingKey, payload, actor); }
+                    });
+        } else {
+            send(exchange, routingKey, payload, actor);
+        }
 	}
 
 	private void send(String exchange, String routingKey, Object payload, String actor) {
@@ -106,5 +115,4 @@ public class RepairEventsPublisher {
 					ex.getMessage());
 		}
 	}
-
-	}
+}
