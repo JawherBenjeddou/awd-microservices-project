@@ -1,0 +1,138 @@
+{
+  "realm": "autoworld",
+  "enabled": true,
+  "displayName": "AutoWorld",
+  "registrationAllowed": true,
+  "loginWithEmailAllowed": true,
+  "duplicateEmailsAllowed": false,
+  "resetPasswordAllowed": true,
+  "sslRequired": "none",
+  "accessTokenLifespan": 1800,
+  "roles": {
+    "realm": [
+      {
+        "name": "uma_authorization",
+        "description": "${role_uma_authorization}"
+      },
+      {
+        "name": "offline_access",
+        "description": "${role_offline-access}"
+      },
+      {
+        "name": "USER",
+        "description": "Utilisateur : acheter, vendre, louer, réparer"
+      },
+      {
+        "name": "PRO",
+        "description": "Professionnel : concessionnaire, agence, garage, vendeur de pièces"
+      },
+      {
+        "name": "ADMIN",
+        "description": "Administrateur : vérifie les pros, modère"
+      },
+      {
+        "name": "default-roles-autoworld",
+        "description": "Rôles attribués à chaque nouvel inscrit",
+        "composite": true,
+        "composites": {
+          "realm": [
+            "offline_access",
+            "uma_authorization",
+            "USER"
+          ]
+        }
+      }
+    ]
+  },
+  "defaultRole": {
+    "name": "default-roles-autoworld"
+  },
+  "clients": [
+    {
+      "clientId": "autoworld-frontend",
+      "name": "AutoWorld Angular",
+      "enabled": true,
+      "publicClient": true,
+      "standardFlowEnabled": true,
+      "directAccessGrantsEnabled": true,
+      "implicitFlowEnabled": false,
+      "rootUrl": "http://localhost:4200",
+      "baseUrl": "/",
+      "redirectUris": [
+        "http://localhost:4200/*",
+        "http://localhost:8085/swagger-ui/*",
+        "http://localhost:8080/*"
+      ],
+      "webOrigins": [
+        "http://localhost:4200",
+        "http://localhost:8085",
+        "http://localhost:8080"
+      ],
+      "attributes": {
+        "pkce.code.challenge.method": "S256",
+        "post.logout.redirect.uris": "http://localhost:4200/*"
+      }
+    }
+  ],
+  "users": [
+    {
+      "username": "client1",
+      "email": "sami@autoworld.tn",
+      "firstName": "Sami",
+      "lastName": "Ben Ali",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "client1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-autoworld",
+        "USER"
+      ]
+    },
+    {
+      "username": "pro1",
+      "email": "garage.atlas@autoworld.tn",
+      "firstName": "Karim",
+      "lastName": "Trabelsi",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "pro1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-autoworld",
+        "USER",
+        "PRO"
+      ]
+    },
+    {
+      "username": "admin1",
+      "email": "admin@autoworld.tn",
+      "firstName": "Admin",
+      "lastName": "AutoWorld",
+      "enabled": true,
+      "emailVerified": true,
+      "credentials": [
+        {
+          "type": "password",
+          "value": "admin1",
+          "temporary": false
+        }
+      ],
+      "realmRoles": [
+        "default-roles-autoworld",
+        "USER",
+        "ADMIN"
+      ]
+    }
+  ]
+}

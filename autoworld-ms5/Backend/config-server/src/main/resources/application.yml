@@ -1,0 +1,25 @@
+server:
+  port: 8888
+
+spring:
+  application:
+    name: config-server
+  profiles:
+    # "native" = reads the config-repo folder from disk.
+    # To use a Git repository instead, replace with:
+    #   active: git
+    #   + spring.cloud.config.server.git.uri: https://github.com/<org>/autoworld-config-repo
+    active: native
+  cloud:
+    config:
+      server:
+        native:
+          # Local run: tries ../../config-repo, ../config-repo, ./config-repo (depends on the IDE working dir)
+          # Docker: CONFIG_REPO_LOCATION=file:/config-repo
+          search-locations: ${CONFIG_REPO_LOCATION:file:../../config-repo,file:../config-repo,file:./config-repo}
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info

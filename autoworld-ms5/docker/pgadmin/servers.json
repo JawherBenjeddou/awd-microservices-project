@@ -1,0 +1,13 @@
+{
+  "Servers": {
+    "1": {
+      "Name": "AutoWorld profile_db",
+      "Group": "AutoWorld",
+      "Host": "postgres",
+      "Port": 5432,
+      "MaintenanceDB": "profile_db",
+      "Username": "autoworld",
+      "SSLMode": "prefer"
+    }
+  }
+}

@@ -1,0 +1,63 @@
+# MS5 · Profils & professionnels  (Nader Ayedi)
+server:
+  port: 8085
+
+spring:
+  datasource:
+    url: jdbc:postgresql://${DB_HOST:localhost}:${DB_PORT:5432}/profile_db
+    username: ${DB_USER:autoworld}
+    password: ${DB_PASSWORD:autoworld}
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+    properties:
+      hibernate:
+        format_sql: true
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+  rabbitmq:
+    host: ${RABBIT_HOST:localhost}
+    port: 5672
+    username: ${RABBIT_USER:autoworld}
+    password: ${RABBIT_PASSWORD:autoworld}
+    listener:
+      simple:
+        # Failed messages are retried 3 times, then rejected (not re-queued in a loop)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${autoworld.keycloak.issuer}
+          jwk-set-uri: ${autoworld.keycloak.jwk-set-uri}
+
+autoworld:
+  upload-dir: ${UPLOAD_DIR:./uploads}
+  rabbit:
+    exchange: autoworld.events
+    # Published by MS5
+    professional-verified-key: professional.verified
+    # Consumed by MS5
+    vehicle-sold-queue: profile.vehicle-sold
+    vehicle-sold-key: vehicle.sold
+    repair-completed-queue: profile.repair-completed
+    repair-completed-key: repair.completed
+    review-posted-queue: profile.review-posted
+    review-posted-key: review.posted
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+    oauth:
+      client-id: autoworld-frontend
+      use-pkce-with-authorization-code-grant: true
+
+logging:
+  level:
+    com.autoworld: DEBUG

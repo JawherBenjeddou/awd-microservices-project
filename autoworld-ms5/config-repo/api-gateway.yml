@@ -1,0 +1,27 @@
+server:
+  port: 8080
+
+spring:
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: ${autoworld.keycloak.issuer}
+          jwk-set-uri: ${autoworld.keycloak.jwk-set-uri}
+  cloud:
+    gateway:
+      default-filters:
+        # The Gateway owns CORS; drop duplicates if a downstream service also adds them
+        - DedupeResponseHeader=Access-Control-Allow-Origin Access-Control-Allow-Credentials, RETAIN_UNIQUE
+      routes:
+        # MS5 · Profils & professionnels
+        - id: profile-service
+          uri: lb://profile-service
+          predicates:
+            - Path=/api/profiles/**,/api/my-vehicles/**,/api/pros/**
+        # Other services: add their routes here when they are ready
+        # - id: vehicle-sales-service   (MS1)  uri: lb://vehicle-sales-service   Path=/api/listings/**,/api/offers/**
+        # - id: rental-service          (MS2)  uri: lb://rental-service          Path=/api/rentals/**,/api/bookings/**
+        # - id: repair-service          (MS3)  uri: lb://repair-service          Path=/api/workshop/**,/api/appointments/**,/api/quotes/**
+        # - id: parts-service           (MS4)  uri: lb://parts-service           Path=/api/parts/**,/api/parts-orders/**
+        # - id: interaction-service     (MS6)  uri: lb://interaction-service     Path=/api/conversations/**,/api/notifications/**,...

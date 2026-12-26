@@ -1,0 +1,155 @@
+# AutoWorld · MS5 Profils & professionnels
+# Infra (Postgres/PostGIS, Keycloak, RabbitMQ) + Spring Cloud (Config, Eureka, Gateway) + MS5 + Angular
+#
+#   Infra only (dev mode, run Spring/Angular from IDE):  docker compose up -d postgres keycloak rabbitmq
+#   Full stack:                                          docker compose up -d --build
+
+services:
+
+  # ---------- Infrastructure ----------
+  postgres:
+    image: postgis/postgis:16-3.4
+    container_name: aw-postgres
+    environment:
+      POSTGRES_DB: profile_db          # PostGIS extension is auto-created in this DB
+      POSTGRES_USER: autoworld
+      POSTGRES_PASSWORD: autoworld
+    ports:
+      - "5432:5432"
+    volumes:
+      - pg_data:/var/lib/postgresql/data
+      - ./docker/postgres/20-keycloak-db.sh:/docker-entrypoint-initdb.d/20-keycloak-db.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U autoworld -d profile_db"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  pgadmin:
+    image: dpage/pgadmin4:8
+    container_name: aw-pgadmin
+    environment:
+      PGADMIN_DEFAULT_EMAIL: admin@autoworld.tn
+      PGADMIN_DEFAULT_PASSWORD: admin
+      PGADMIN_CONFIG_SERVER_MODE: "False"                 # no pgAdmin login screen
+      PGADMIN_CONFIG_MASTER_PASSWORD_REQUIRED: "False"
+    ports:
+      - "5050:80"     # UI: http://localhost:5050
+    volumes:
+      - ./docker/pgadmin/servers.json:/pgadmin4/servers.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  keycloak:
+    image: quay.io/keycloak/keycloak:26.0
+    container_name: aw-keycloak
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KC_BOOTSTRAP_ADMIN_USERNAME: admin
+      KC_BOOTSTRAP_ADMIN_PASSWORD: admin
+      KC_HTTP_PORT: 8180
+      # Tokens are issued with iss=http://localhost:8180/realms/autoworld (what the browser sees);
+      # containers fetch the keys through http://keycloak:8180 (backchannel).
+      KC_HOSTNAME: http://localhost:8180
+      KC_HOSTNAME_BACKCHANNEL_DYNAMIC: "true"
+      KC_DB: postgres
+      KC_DB_URL: jdbc:postgresql://postgres:5432/keycloak
+      KC_DB_USERNAME: autoworld
+      KC_DB_PASSWORD: autoworld
+      KC_HEALTH_ENABLED: "true"
+    ports:
+      - "8180:8180"
+    volumes:
+      - ./keycloak/autoworld-realm.json:/opt/keycloak/data/import/autoworld-realm.json:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  rabbitmq:
+    image: rabbitmq:3.13-management
+    container_name: aw-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: autoworld
+      RABBITMQ_DEFAULT_PASS: autoworld
+    ports:
+      - "5672:5672"
+      - "15672:15672"   # UI: http://localhost:15672
+    healthcheck:
+      test: ["CMD", "rabbitmq-diagnostics", "-q", "ping"]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+
+  # ---------- Spring Cloud ----------
+  config-server:
+    build: ./Backend/config-server
+    container_name: aw-config-server
+    environment:
+      CONFIG_REPO_LOCATION: file:/config-repo
+    ports:
+      - "8888:8888"
+    volumes:
+      - ./config-repo:/config-repo:ro
+
+  eureka-server:
+    build: ./Backend/eureka-server
+    container_name: aw-eureka-server
+    environment:
+      CONFIG_SERVER_URL: http://config-server:8888
+    ports:
+      - "8761:8761"
+    depends_on:
+      - config-server
+
+  api-gateway:
+    build: ./Backend/api-gateway
+    container_name: aw-api-gateway
+    environment:
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_URL: http://eureka-server:8761/eureka
+      KEYCLOAK_URL: http://keycloak:8180
+    ports:
+      - "8080:8080"
+    depends_on:
+      - config-server
+      - eureka-server
+      - keycloak
+
+  # ---------- MS5 ----------
+  profile-service:
+    build: ./Backend/profile-service
+    container_name: aw-profile-service
+    environment:
+      CONFIG_SERVER_URL: http://config-server:8888
+      EUREKA_URL: http://eureka-server:8761/eureka
+      KEYCLOAK_URL: http://keycloak:8180
+      DB_HOST: postgres
+      RABBIT_HOST: rabbitmq
+      UPLOAD_DIR: /data/uploads
+    ports:
+      - "8085:8085"
+    volumes:
+      - uploads:/data/uploads
+    depends_on:
+      postgres:
+        condition: service_healthy
+      rabbitmq:
+        condition: service_healthy
+      config-server:
+        condition: service_started
+      eureka-server:
+        condition: service_started
+
+  # ---------- Frontend ----------
+  frontend:
+    build: ./Frontend
+    container_name: aw-frontend
+    ports:
+      - "4200:80"
+    depends_on:
+      - api-gateway
+
+volumes:
+  pg_data:
+  uploads:

@@ -1,0 +1,21 @@
+# Shared by every service that reads from the Config Server
+eureka:
+  client:
+    service-url:
+      defaultZone: ${EUREKA_URL:http://localhost:8761/eureka}
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info
+
+autoworld:
+  keycloak:
+    # Issuer = URL seen by the browser (KC_HOSTNAME). Keys are fetched through KEYCLOAK_URL (docker: http://keycloak:8180)
+    issuer: ${KEYCLOAK_ISSUER:http://localhost:8180/realms/autoworld}
+    jwk-set-uri: ${KEYCLOAK_URL:http://localhost:8180}/realms/autoworld/protocol/openid-connect/certs
+  cors:
+    allowed-origins: ${CORS_ORIGINS:http://localhost:4200}

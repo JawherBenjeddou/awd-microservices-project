@@ -1,0 +1,20 @@
+spring:
+  application:
+    name: eureka-server
+  config:
+    # Eureka settings (port, self-preservation...) live in config-repo/eureka-server.yml
+    import: optional:configserver:${CONFIG_SERVER_URL:http://localhost:8888}
+  cloud:
+    config:
+      retry:
+        max-attempts: 20
+        initial-interval: 2000
+
+# Fallback values if the Config Server is not reachable
+server:
+  port: 8761
+
+eureka:
+  client:
+    register-with-eureka: false
+    fetch-registry: false
