@@ -88,7 +88,8 @@ export function newCar(): Car {
 export interface Shell {
   session: { token: string; profile: number; pro: boolean; admin: boolean };
   busy: boolean;
-  run(action: () => Promise<unknown>, success?: string): Promise<void>;
+  /** success: the notice shown when the action ends well; a function when it depends on the outcome. */
+  run(action: () => Promise<unknown>, success?: string | (() => string)): Promise<void>;
 }
 
 /** Failed call: the message is ready to display, the status lets a screen treat 404 as "nothing yet". */

@@ -1,4 +1,4 @@
-import { Component, Input, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, Input, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { ApiError, download, request, Shell } from './api';
 
@@ -111,6 +111,7 @@ const blankPromo = () => ({ titre: '', description: '', pourcentageRemise: null 
 })
 export class ProfileTab implements OnInit {
   @Input({ required: true }) shell!: Shell;
+  private changes = inject(ChangeDetectorRef);
 
   view = 'Mon profil';
   types: Record<ProType, string> = {
@@ -167,6 +168,15 @@ export class ProfileTab implements OnInit {
     queueMicrotask(() => this.open(this.view));
   }
 
+  /**
+   * Runs an action through the shell (progress bar, notice, error). This component is only
+   * re-rendered when it is marked: once now for the busy state, once when the action has ended.
+   */
+  private run(action: () => Promise<unknown>, success?: string | (() => string)) {
+    const done = this.shell.run(action, success).finally(() => this.changes.markForCheck());
+    this.changes.markForCheck();
+    return done;
+  }
   private api<T>(path: string, method = 'GET', body?: unknown) {
     return request<T>(this.shell.session.token, path, method, body);
   }
@@ -184,7 +194,7 @@ export class ProfileTab implements OnInit {
     if (this.shell.busy) return;
     this.view = view;
     this.detail = undefined;
-    this.shell.run(async () => {
+    this.run(async () => {
       if (view === 'Mes véhicules') this.vehicles = await this.api('my-vehicles');
       else if (view === 'Espace pro') await this.loadPro();
       else if (view === 'Trouver un pro') await this.find();
@@ -202,7 +212,7 @@ export class ProfileTab implements OnInit {
     }
   }
   saveMe() {
-    this.shell.run(async () => {
+    this.run(async () => {
       this.me = await this.api<Profile>(
         this.me ? 'profiles/me' : 'profiles',
         this.me ? 'PUT' : 'POST',
@@ -216,7 +226,7 @@ export class ProfileTab implements OnInit {
     this.car = vehicle ? { ...vehicle } : blankVehicle();
   }
   saveCar() {
-    this.shell.run(async () => {
+    this.run(async () => {
       const { id, ...body } = this.car;
       await this.api(id ? 'my-vehicles/' + id : 'my-vehicles', id ? 'PUT' : 'POST', {
         ...body,
@@ -228,7 +238,7 @@ export class ProfileTab implements OnInit {
   }
   removeCar(vehicle: Vehicle) {
     if (!confirm('Retirer ' + vehicle.marque + ' ' + vehicle.modele + ' de vos véhicules ?')) return;
-    this.shell.run(async () => {
+    this.run(async () => {
       await this.api('my-vehicles/' + vehicle.id, 'DELETE');
       this.vehicles = await this.api('my-vehicles');
     }, 'Véhicule retiré.');
@@ -260,7 +270,7 @@ export class ProfileTab implements OnInit {
     this.proForm.ville ||= city;
   }
   savePro() {
-    this.shell.run(async () => {
+    this.run(async () => {
       const { raisonSociale, type, description, adresse, ville, telephone, latitude, longitude } =
         this.proForm;
       const body = { raisonSociale, type, description, adresse, ville, telephone, latitude, longitude };
@@ -273,7 +283,7 @@ export class ProfileTab implements OnInit {
     this.file = (event.target as HTMLInputElement).files?.[0];
   }
   upload(input: HTMLInputElement) {
-    this.shell.run(async () => {
+    this.run(async () => {
       const form = new FormData();
       form.append('type', this.docType);
       form.append('file', this.file!);
@@ -284,7 +294,7 @@ export class ProfileTab implements OnInit {
     }, 'Justificatif déposé.');
   }
   saveHours() {
-    this.shell.run(async () => {
+    this.run(async () => {
       const hours = this.days
         .filter((d) => d.open)
         .map(({ jour, ouverture, fermeture }) => ({ jour, ouverture, fermeture }));
@@ -293,7 +303,7 @@ export class ProfileTab implements OnInit {
   }
   promotion(action: 'add' | 'toggle' | 'delete', promo?: Promo) {
     const url = 'pros/' + this.pro!.id + '/promotions';
-    this.shell.run(async () => {
+    this.run(async () => {
       if (action === 'add') {
         await this.api(url, 'POST', this.promo);
         this.promo = blankPromo();
@@ -303,7 +313,7 @@ export class ProfileTab implements OnInit {
     }, 'Promotions mises à jour.');
   }
   openDocument(doc: Doc) {
-    this.shell.run(async () => {
+    this.run(async () => {
       // fichierUrl = /api/pros/{id}/documents/{docId}/file, readable by the owner and the admins only
       const blob = await download(this.shell.session.token, doc.fichierUrl.replace(/^\/api\//, ''));
       window.open(URL.createObjectURL(blob), '_blank');
@@ -335,21 +345,21 @@ export class ProfileTab implements OnInit {
   }
   search() {
     this.detail = undefined;
-    this.shell.run(() => this.find());
+    this.run(() => this.find());
   }
   hours(pro: Pro, jour: string) {
     const hour = pro.horaires.find((h) => h.jour === jour);
     return hour ? hour.ouverture.slice(0, 5) + ' – ' + hour.fermeture.slice(0, 5) : 'Fermé';
   }
   showPro(id: number) {
-    this.shell.run(async () => {
+    this.run(async () => {
       this.detail = await this.api<Pro>('pros/' + id);
     });
   }
 
   // ---------- Vérifications (admin) ----------
   decide(pro: Pro, statut: Status) {
-    this.shell.run(
+    this.run(
       async () => {
         await this.api('pros/' + pro.id + '/verification', 'PUT', {
           statut,

@@ -1,4 +1,6 @@
 // Node 20+. Read-only by default. --workflow creates a sale, a booking and a review.
+// --rental publishes a rental vehicle, books it twice, pays, checks it in and out with a damage,
+// cancels the second booking, then withdraws the vehicle (MS2 with MS5, MS6 and RabbitMQ).
 // --suspension suspends then reactivates the garage "Garage du Port" (MS5 → RabbitMQ → MS3):
 // its open requests and appointments are cancelled, so it is a separate option.
 import assert from "node:assert/strict";
@@ -90,6 +92,127 @@ assert.ok(
 );
 assert.ok(!near.some((p) => p.ville === "Sousse"), "Sousse is out of the radius");
 console.log("Profiles: linked accounts, verified seller and PostGIS search OK");
+
+// MS2: secured like the others, and only MS2 may open or refund a payment in MS6.
+assert.equal((await fetch(api + "rentals/vehicles")).status, 401);
+// Just after "docker compose up", the Gateway may not have read MS2 from Eureka yet.
+for (let i = 0; i < 60; i++) {
+  const res = await fetch(api + "rentals/vehicles", {
+    headers: { Authorization: "Bearer " + user },
+  });
+  await res.arrayBuffer();
+  if (res.status !== 503) break;
+  await wait(1000);
+}
+assert.ok(Array.isArray(await call(user, "rentals/vehicles")));
+await call(user, "rentals/vehicles", "POST", {}, 403);
+await call(user, "payments", "POST", {}, 403);
+await call(user, "payments/1/refund", "POST", {}, 403);
+assert.ok(Array.isArray(await call(user, "bookings/history")));
+console.log("Rental: 401 without token, fleet reserved to agencies, payments reserved to MS2 OK");
+
+if (process.argv.includes("--rental")) {
+  const stamp = Date.now();
+  const agency = (await call(admin, "pros/search?type=AGENCE_LOCATION")).find(
+    (p) => p.raisonSociale === "AutoLoc Tunis",
+  );
+  assert.ok(agency, "MS5 must list the verified agency AutoLoc Tunis");
+  const vehicle = (agenceId) => ({
+    agenceId,
+    marque: "Validation",
+    modele: String(stamp),
+    annee: 2024,
+    categorie: "SUV",
+    nbPlaces: 5,
+    ville: "Tunis",
+  });
+  // A verified garage is not a rental agency: MS2 asks MS5 and refuses.
+  const garage = (await call(admin, "pros/search?type=GARAGE"))[0];
+  await call(admin, "rentals/vehicles", "POST", vehicle(garage.id), 403);
+  const car = await call(admin, "rentals/vehicles", "POST", vehicle(agency.id), 201);
+  const carPath = "rentals/vehicles/" + car.id;
+  const price = { prixJour: 100, prixSemaine: 600, caution: 500, kmInclusParJour: 200 };
+  await call(admin, carPath + "/pricing", "PUT", price);
+  // Changing the price of a vehicle that already has one must work too.
+  assert.equal((await call(admin, carPath + "/pricing", "PUT", price)).tarif.prixJour, 100);
+  await call(user, carPath + "/pricing", "PUT", price, 403);
+
+  const date = (offset) =>
+    new Date(Date.now() + offset * 86_400_000).toISOString().slice(0, 10);
+  const range = (from, to) => "&dateDebut=" + date(from) + "&dateFin=" + date(to);
+  const search = (from, to) =>
+    call(user, "rentals/vehicles/search?ville=tunis&categorie=SUV" + range(from, to));
+  assert.ok((await search(40, 43)).some((v) => v.id === car.id));
+  // MS2 -> MS5 with the token of the customer (OpenFeign through the circuit breaker).
+  const seen = await call(user, carPath + "/agency");
+  assert.deepEqual([seen.nom, seen.verified], ["AutoLoc Tunis", true]);
+
+  const book = (from, to, expected = 201) =>
+    call(
+      user,
+      "bookings",
+      "POST",
+      { vehiculeId: car.id, clientId: "999", dateDebut: date(from), dateFin: date(to) },
+      expected,
+    );
+  const first = await book(40, 43);
+  assert.equal(first.clientId, "2", "The customer is the profile of the token");
+  assert.equal(first.statut, "EN_ATTENTE_PAIEMENT");
+  assert.equal(Number(first.montantTotal), 300);
+  assert.ok(first.paiementId, "MS6 must have opened the payment (MS2 -> MS6)");
+  await book(41, 44, 409);
+  assert.ok(!(await search(40, 43)).some((v) => v.id === car.id), "Booked dates are not offered");
+
+  const booking = (id) => call(user, "bookings/" + id);
+  const until = async (id, statut) => {
+    for (let i = 0; i < 30 && (await booking(id)).statut !== statut; i++) await wait(500);
+    assert.equal((await booking(id)).statut, statut);
+  };
+  const payment = async (id) =>
+    (await call(user, "payments")).find((p) => p.reservationId === id);
+  // Only its customer pays; MS6 publishes payment.completed and MS2 confirms the booking.
+  await call(admin, "payments/" + first.paiementId + "/pay", "POST", {}, 403);
+  const paid = await call(user, "payments/" + first.paiementId + "/pay", "POST", { methode: "CARTE" });
+  assert.deepEqual([paid.statut, paid.total, paid.cautionStatut], ["COMPLETED", 800, "BLOQUEE"]);
+  await until(first.id, "CONFIRMEE");
+
+  const state = { kilometrage: 12000, niveauCarburant: 90 };
+  await call(user, "bookings/" + first.id + "/checkin", "POST", state, 403);
+  await call(admin, "bookings/" + first.id + "/checkin", "POST", state, 201);
+  const running = await booking(first.id);
+  assert.equal(running.statut, "EN_COURS");
+  assert.ok(running.contrat.signe, "The contract is signed at check-in");
+  await call(
+    admin,
+    "bookings/" + first.id + "/checkout",
+    "POST",
+    { kilometrage: 12450, niveauCarburant: 60, dommages: "Rayure portière avant droite" },
+    201,
+  );
+  assert.equal((await booking(first.id)).statut, "TERMINEE");
+  // damage.reported (MS2 -> RabbitMQ -> MS6): the deposit is kept.
+  for (let i = 0; i < 30 && (await payment(first.id)).cautionStatut !== "RETENUE"; i++)
+    await wait(500);
+  assert.equal((await payment(first.id)).cautionStatut, "RETENUE");
+
+  // A paid booking that is cancelled is refunded (MS2 -> MS6).
+  const second = await book(50, 52);
+  await call(user, "payments/" + second.paiementId + "/pay", "POST", {});
+  await until(second.id, "CONFIRMEE");
+  assert.equal((await call(user, "bookings/" + second.id, "DELETE")).statut, "ANNULEE");
+  assert.equal((await payment(second.id)).statut, "REFUNDED");
+  // An unpaid booking that is cancelled can no longer be paid.
+  const third = await book(60, 61);
+  await call(user, "bookings/" + third.id, "DELETE");
+  await call(user, "payments/" + third.paiementId + "/pay", "POST", {}, 409);
+
+  assert.ok((await call(admin, "bookings")).some((b) => b.id === first.id));
+  assert.equal((await call(user, "bookings/history")).filter((b) => b.vehiculeId === car.id).length, 3);
+  await call(admin, carPath, "DELETE", undefined, 204);
+  console.log(
+    "Rental: agency check, booking, payment, RabbitMQ confirmation, check-in/out, damage and refund OK",
+  );
+}
 
 if (process.argv.includes("--suspension")) {
   const port = "aaaaaaaa-0000-0000-0000-000000000002";

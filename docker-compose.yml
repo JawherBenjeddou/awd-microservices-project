@@ -81,10 +81,11 @@ services:
     <<: *postgres
     environment: { <<: *pg-env, POSTGRES_DB: parts_db }
     volumes: [parts-data:/var/lib/postgresql/data]
+  # MySQL: MS2 locks a vehicle row while it books it (select ... for update)
   rental-db:
-    <<: *postgres
-    environment: { <<: *pg-env, POSTGRES_DB: rental_db }
-    volumes: [rental-data:/var/lib/postgresql/data]
+    <<: *mysql
+    environment: { <<: *mysql-env, MYSQL_DATABASE: rental_db }
+    volumes: [rental-mysql-data:/var/lib/mysql]
 
   rabbitmq:
     image: rabbitmq:4-management-alpine
@@ -166,6 +167,7 @@ services:
       EUREKA_HOSTS: eureka1:8761,eureka2:8762
       DB_HOST: interaction-db
       REPAIR_URL: http://repair:8083
+      RENTAL_URL: http://rental:8082
       DB_USER: autoworld
       DB_PASSWORD: ${DB_PASSWORD:-awd-demo}
       RABBITMQ_URL: amqp://autoworld:${MQ_PASSWORD:-awd-demo}@rabbitmq:5672
@@ -209,10 +211,14 @@ services:
     depends_on:
       <<: *discovery
       rental-db: *ready
+      keycloak: *ready
+      rabbitmq: *ready
+      interactions: *ready
+      profiles: *ready
     environment:
-      <<: *client
+      <<: [*client, *jwt]
       SERVER_PORT: 8082
-      SPRING_DATASOURCE_URL: jdbc:postgresql://rental-db:5432/rental_db
+      SPRING_DATASOURCE_URL: jdbc:mysql://rental-db:3306/rental_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
     volumes: [rental-logs:/tmp]
 
   sales: &sales
@@ -272,6 +278,9 @@ services:
       SERVER_PORT: 8080
       GATEWAY_LOADBALANCER_RANDOM: ${REPAIR_RANDOM:-false}
       IDENTITY_URL: http://keycloak:8080
+      # Requests arrive through Docker's port mapping, not from loopback: without this the Gateway adds
+      # no X-Forwarded-* header and Swagger shows the container address of a service as its server.
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_TRUSTEDPROXIES: ".*"
       SPRING_PROFILES_ACTIVE: ${GATEWAY_PROFILE:-dynamic}
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CLOUD_GATEWAY: INFO
       LOGGING_LEVEL_REACTOR_NETTY_HTTP_CLIENT: INFO
@@ -279,6 +288,9 @@ services:
       sales2: *ready
       repair2: *ready
       rental: *ready
+      # Restarted with Keycloak: the Gateway keeps the address of Keycloak it resolved first, and
+      # would answer 500 on /realms/** for minutes if Compose recreated Keycloak alone.
+      keycloak: { condition: service_healthy, restart: true }
     ports: ["127.0.0.1:8080:8080"]
     volumes: [gateway-logs:/tmp]
 
@@ -304,7 +316,7 @@ volumes:
   profiles-gis-data:
   profiles-uploads:
   parts-data:
-  rental-data:
+  rental-mysql-data:
   rabbit-data:
   keycloak-data:
   config-logs:

@@ -23,7 +23,7 @@ public class SecurityConfig {
 						.pathMatchers("/actuator/health", "/realms/autoworld/**", "/resources/**", "/v3/api-docs/**", "/swagger-ui/**", "/swagger-ui.html",
 								"/webjars/**", "/favicon.ico",
 								"/repair-maintenance/v3/api-docs/**", "/vehicle-sales/v3/api-docs/**",
-								"/profiles-professionals/v3/api-docs/**")
+								"/profiles-professionals/v3/api-docs/**", "/vehicle-rental/v3/api-docs/**")
 						.permitAll()
 						.anyExchange().authenticated())
 				.oauth2ResourceServer(oauth -> oauth.jwt(Customizer.withDefaults()));
