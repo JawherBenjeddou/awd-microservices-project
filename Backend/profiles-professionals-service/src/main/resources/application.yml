@@ -1,0 +1,94 @@
+# MS5 · Profils & professionnels (Nader Ayedi)
+# Local defaults: the service starts on its own against a local PostgreSQL/PostGIS, RabbitMQ and
+# Keycloak. In Docker Compose the Config Server and the environment override these values.
+spring:
+  application:
+    name: profiles-professionals-service
+  cloud:
+    config:
+      enabled: ${CONFIG_ENABLED:false}
+  datasource:
+    url: jdbc:postgresql://localhost:5432/profile_db
+    username: autoworld
+    password: autoworld
+    hikari:
+      connection-timeout: 3000
+      validation-timeout: 2000
+      initialization-fail-timeout: -1
+  jpa:
+    hibernate:
+      ddl-auto: update
+    open-in-view: false
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+  rabbitmq:
+    host: localhost
+    port: 5672
+    username: autoworld
+    password: autoworld
+    listener:
+      simple:
+        # Failed messages are retried 3 times, then rejected (not re-queued in a loop)
+        default-requeue-rejected: false
+        retry:
+          enabled: true
+          max-attempts: 3
+  security:
+    oauth2:
+      resourceserver:
+        jwt:
+          issuer-uri: http://localhost:8180/realms/autoworld
+
+server:
+  port: 8085
+
+eureka:
+  client:
+    service-url:
+      defaultZone: http://localhost:8761/eureka,http://localhost:8762/eureka
+    healthcheck:
+      enabled: true
+  instance:
+    prefer-ip-address: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health,info,metrics
+  info:
+    env:
+      enabled: true
+
+info:
+  app:
+    name: Profils et professionnels
+    description: Microservice MS5 - profils utilisateurs et professionnels AutoWorld
+    team: NaderAyedi
+
+autoworld:
+  upload-dir: ${UPLOAD_DIR:./uploads}
+  cors:
+    allowed-origins: http://localhost:4200
+  rabbit:
+    exchange: autoworld.events
+    # Published by MS5
+    professional-verified-key: professional.verified
+    # Published by MS5 for MS3 (garage suspended / reactivated)
+    business-exchange: autoworld.profiles
+    business-status-key: business.status.changed
+    # Consumed by MS5
+    vehicle-sold-queue: profile.vehicle-sold
+    vehicle-sold-key: vehicle.sold
+    repair-completed-queue: profile.repair-completed
+    repair-completed-key: repair.completed
+    review-posted-queue: profile.review-posted
+    review-posted-key: review.posted
+
+springdoc:
+  api-docs:
+    path: /v3/api-docs
+  swagger-ui:
+    path: /swagger-ui.html
