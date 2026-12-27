@@ -20,6 +20,7 @@ import com.autoworld.vehiclerental.client.PaymentRequest;
 import com.autoworld.vehiclerental.client.PaymentResponse;
 import com.autoworld.vehiclerental.client.PaymentStatusResponse;
 import com.autoworld.vehiclerental.client.ProfessionalProfileResponse;
+import com.autoworld.vehiclerental.client.VerificationStatusResponse;
 import com.autoworld.vehiclerental.dto.ReservationResponse;
 import com.autoworld.vehiclerental.entity.Reservation;
 import com.autoworld.vehiclerental.exception.ResourceNotFoundException;
@@ -59,7 +60,13 @@ public class SoloTestSupportController {
 
 	@GetMapping("/api/pros/{id}/verified")
 	@Operation(summary = "Simulation MS5 : vérifier une agence (solo-test)")
-	public Boolean verifierAgence(@PathVariable Long id) {
+	public VerificationStatusResponse statutAgence(@PathVariable Long id) {
+		boolean verified = verifierAgence(id);
+		return new VerificationStatusResponse(id, verified, verified ? "VERIFIE" : "EN_ATTENTE",
+				"AGENCE_LOCATION", "Agence de démonstration");
+	}
+
+	public Boolean verifierAgence(Long id) {
 		return agencyVerification.getOrDefault(id, false);
 	}
 

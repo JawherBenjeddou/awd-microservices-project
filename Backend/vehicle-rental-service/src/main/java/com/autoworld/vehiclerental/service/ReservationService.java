@@ -79,6 +79,8 @@ public class ReservationService {
 		Reservation reservation = trouver(id);
 		if (decision == DecisionReservation.REFUSER) {
 			appliquerTransition(reservation::annuler);
+			// Reservation deja payee : MS6 rembourse, sinon le refus echoue (503) et rien ne change
+			paymentInitiationService.rembourser(reservation);
 		}
 		else {
 			if (!reservation.isPaiementComplete()) {
@@ -169,12 +171,28 @@ public class ReservationService {
 	public Reservation annuler(Long id) {
 		Reservation reservation = trouver(id);
 		appliquerTransition(reservation::annuler);
+		// Reservation deja payee : MS6 rembourse, sinon l'annulation echoue (503) et rien ne change
+		paymentInitiationService.rembourser(reservation);
 		return reservationRepository.save(reservation);
 	}
 
 	@Transactional(readOnly = true)
 	public Reservation obtenir(Long id) {
 		return trouver(id);
+	}
+
+	/** Reservations des vehicules d'une agence, eventuellement pour un seul client. */
+	@Transactional(readOnly = true)
+	public java.util.List<Reservation> listerPourAgence(Long agenceId, String clientId) {
+		return reservationRepository.findByVehiculeAgenceIdOrderByDateDebutDesc(agenceId).stream()
+				.filter(r -> clientId == null || clientId.isBlank() || clientId.equals(r.getClientId()))
+				.toList();
+	}
+
+	/** Agence (profil professionnel de MS5) du vehicule reserve. */
+	@Transactional(readOnly = true)
+	public Long agenceDe(Long reservationId) {
+		return trouver(reservationId).getVehicule().getAgenceId();
 	}
 
 	private Reservation trouver(Long id) {

@@ -71,7 +71,17 @@ public class VehiculeLocationService {
 	@Transactional
 	public Tarif definirTarif(Long vehiculeId, Tarif tarif) {
 		VehiculeLocation vehicule = trouver(vehiculeId);
-		vehicule.setTarif(tarif);
+		Tarif actuel = vehicule.getTarif();
+		if (actuel == null) {
+			vehicule.setTarif(tarif);
+		}
+		else {
+			// Un tarif par vehicule (contrainte unique) : le tarif existant est modifie, pas remplace
+			actuel.setPrixJour(tarif.getPrixJour());
+			actuel.setPrixSemaine(tarif.getPrixSemaine());
+			actuel.setCaution(tarif.getCaution());
+			actuel.setKmInclusParJour(tarif.getKmInclusParJour());
+		}
 		vehiculeRepository.save(vehicule);
 		return vehicule.getTarif();
 	}

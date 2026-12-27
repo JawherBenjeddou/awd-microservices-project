@@ -36,6 +36,19 @@ public class ProfilesClientFallbackFactory implements FallbackFactory<ProfilesCl
 			}
 
 			@Override
+			public VerificationStatusResponse statutVerification(Long agenceId) {
+				return delegate.statutVerification(agenceId);
+			}
+
+			@Override
+			public ProfessionalProfileResponse monAgence() {
+				if (estIntrouvable(cause)) {
+					throw new ResourceNotFoundException("Aucun profil professionnel pour ce compte dans MS5");
+				}
+				return delegate.monAgence();
+			}
+
+			@Override
 			public ProfessionalProfileResponse profil(Long agenceId) {
 				if (estIntrouvable(cause)) {
 					throw new ResourceNotFoundException("Agence " + agenceId + " introuvable dans MS5");

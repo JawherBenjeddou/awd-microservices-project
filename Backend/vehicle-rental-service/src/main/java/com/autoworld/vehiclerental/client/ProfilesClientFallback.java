@@ -31,6 +31,17 @@ public class ProfilesClientFallback implements ProfilesClient {
 		throw new ServiceUnavailableException("Impossible de vérifier l'agence auprès de MS5");
 	}
 
+	/** MS5 injoignable : le dernier statut connu localement repond, sinon 503. */
+	@Override
+	public VerificationStatusResponse statutVerification(Long agenceId) {
+		return new VerificationStatusResponse(agenceId, estVerifiee(agenceId), null, null, null);
+	}
+
+	@Override
+	public ProfessionalProfileResponse monAgence() {
+		throw new ServiceUnavailableException("Le service MS5 est indisponible : agence du compte non vérifiable");
+	}
+
 	@Override
 	public ProfessionalProfileResponse profil(Long agenceId) {
 		throw new ServiceUnavailableException("Le service MS5 est indisponible : profil de l'agence non disponible");

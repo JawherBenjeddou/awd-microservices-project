@@ -31,6 +31,7 @@ import com.autoworld.vehiclerental.entity.CategorieLocation;
 import com.autoworld.vehiclerental.entity.Indisponibilite;
 import com.autoworld.vehiclerental.entity.Tarif;
 import com.autoworld.vehiclerental.mapper.LocationMapper;
+import com.autoworld.vehiclerental.security.AgenceAccess;
 import com.autoworld.vehiclerental.service.VehiculeLocationService;
 
 import jakarta.validation.Valid;
@@ -42,10 +43,18 @@ public class VehiculeLocationController {
 
 	private final VehiculeLocationService service;
 	private final LocationMapper mapper;
+	private final AgenceAccess agenceAccess;
 
-	public VehiculeLocationController(VehiculeLocationService service, LocationMapper mapper) {
+	public VehiculeLocationController(VehiculeLocationService service, LocationMapper mapper,
+			AgenceAccess agenceAccess) {
 		this.service = service;
 		this.mapper = mapper;
+		this.agenceAccess = agenceAccess;
+	}
+
+	/** Un professionnel ne modifie que les vehicules de son agence (un administrateur : tous). */
+	private void verifierAgenceDe(Long vehiculeId) {
+		agenceAccess.verifier(service.obtenir(vehiculeId).getAgenceId());
 	}
 
 	@PostMapping
@@ -58,6 +67,7 @@ public class VehiculeLocationController {
 			@ApiResponse(responseCode = "503", description = "Service de vérification indisponible", content = @Content)
 	})
 	public VehiculeResponse publier(@Valid @RequestBody VehiculeRequest request) {
+		agenceAccess.verifier(request.agenceId());
 		return mapper.versReponse(service.publier(mapper.versEntite(request)));
 	}
 
@@ -89,6 +99,7 @@ public class VehiculeLocationController {
 			@ApiResponse(responseCode = "404", description = "Véhicule introuvable", content = @Content)
 	})
 	public VehiculeResponse tarif(@PathVariable Long id, @Valid @RequestBody TarifRequest request) {
+		verifierAgenceDe(id);
 		Tarif tarif = new Tarif(request.prixJour(), request.prixSemaine(), request.caution(),
 				request.kmInclusParJour());
 		service.definirTarif(id, tarif);
@@ -126,6 +137,7 @@ public class VehiculeLocationController {
 			@ApiResponse(responseCode = "404", description = "Véhicule introuvable", content = @Content)
 	})
 	public VehiculeResponse modifier(@PathVariable Long id, @Valid @RequestBody VehiculeRequest request) {
+		verifierAgenceDe(id);
 		return mapper.versReponse(service.modifier(id, mapper.versEntite(request)));
 	}
 
@@ -136,6 +148,7 @@ public class VehiculeLocationController {
 			@ApiResponse(responseCode = "404", description = "Véhicule introuvable", content = @Content)
 	})
 	public VehiculeResponse reactiver(@PathVariable Long id) {
+		verifierAgenceDe(id);
 		return mapper.versReponse(service.reactiver(id));
 	}
 
@@ -147,6 +160,7 @@ public class VehiculeLocationController {
 			@ApiResponse(responseCode = "404", description = "Véhicule introuvable", content = @Content)
 	})
 	public void desactiver(@PathVariable Long id) {
+		verifierAgenceDe(id);
 		service.desactiver(id);
 	}
 
@@ -158,6 +172,7 @@ public class VehiculeLocationController {
 			@ApiResponse(responseCode = "404", description = "Véhicule introuvable", content = @Content)
 	})
 	public void supprimerDefinitivement(@PathVariable Long id) {
+		verifierAgenceDe(id);
 		service.supprimerDefinitivement(id);
 	}
 
@@ -172,6 +187,7 @@ public class VehiculeLocationController {
 	})
 	public IndisponibiliteResponse ajouterIndisponibilite(@PathVariable Long id,
 			@Valid @RequestBody IndisponibiliteRequest request) {
+		verifierAgenceDe(id);
 		Indisponibilite indisp = service.ajouterIndisponibilite(id, request.debut(), request.fin(), request.motif());
 		return mapper.versReponse(indisp, id);
 	}
@@ -196,6 +212,7 @@ public class VehiculeLocationController {
 			@ApiResponse(responseCode = "409", description = "Incohérence véhicule", content = @Content)
 	})
 	public void supprimerIndisponibilite(@PathVariable Long id, @PathVariable Long unavailabilityId) {
+		verifierAgenceDe(id);
 		service.supprimerIndisponibilite(id, unavailabilityId);
 	}
 }
