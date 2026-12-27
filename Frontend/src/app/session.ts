@@ -14,6 +14,7 @@ export class Session {
   name = '';
   profile = 0;
   pro = false;
+  admin = false;
   private idToken = '';
 
   async login() {
@@ -63,6 +64,7 @@ export class Session {
     this.profile = Number(claims.profile_id);
     if (!this.profile) throw Error('Aucun profil AutoWorld associé.');
     this.pro = claims.realm_access.roles.some((r: string) => ['ADMIN', 'PRO'].includes(r));
+    this.admin = claims.realm_access.roles.includes('ADMIN');
     this.idToken = tokens.id_token;
     this.token = tokens.access_token;
   }
