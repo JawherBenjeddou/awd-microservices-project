@@ -1,4 +1,6 @@
 // Node 20+. Read-only by default. --workflow creates a sale, a booking and a review.
+// --suspension suspends then reactivates the garage "Garage du Port" (MS5 → RabbitMQ → MS3):
+// its open requests and appointments are cancelled, so it is a separate option.
 import assert from "node:assert/strict";
 import { setTimeout as wait } from "node:timers/promises";
 
@@ -73,6 +75,41 @@ for (const [route, ports] of [
     ports,
     "Check both replicas in Eureka",
   );
+}
+// MS5: each demo account owns the profile named by "profile_id" in its token.
+assert.equal((await call(user, "profiles/me")).id, 2);
+assert.equal((await call(admin, "profiles/me")).profilProId, 1);
+assert.equal(await call(user, "profiles/1/pro-verified"), true);
+assert.equal(await call(user, "profiles/2/pro-verified"), false);
+await call(user, "pros/all", "GET", undefined, 403);
+const tunis = "pros/search?type=GARAGE&lat=36.8065&lng=10.1815&radiusKm=30";
+const near = await call(user, tunis);
+assert.ok(
+  near.some((p) => p.raisonSociale === "Atelier Atlas" && p.distanceKm < 5),
+  "PostGIS search around Tunis must find Atelier Atlas",
+);
+assert.ok(!near.some((p) => p.ville === "Sousse"), "Sousse is out of the radius");
+console.log("Profiles: linked accounts, verified seller and PostGIS search OK");
+
+if (process.argv.includes("--suspension")) {
+  const port = "aaaaaaaa-0000-0000-0000-000000000002";
+  const garage = (await call(admin, "pros/all")).find((p) => p.publicId === port);
+  const active = async () =>
+    (await call(user, "garage-services")).some(
+      (s) => s.garageId === port && s.active,
+    );
+  const expect = async (state, label) => {
+    for (let i = 0; i < 30 && (await active()) !== state; i++) await wait(500);
+    assert.equal(await active(), state, label);
+  };
+  const decide = (statut, motif) =>
+    call(admin, "pros/" + garage.id + "/verification", "PUT", { statut, motif });
+  if (garage.statut === "VERIFIE") await decide("SUSPENDU", "Contrôle annuel");
+  assert.equal((await call(user, "business-profiles/" + port)).status, "SUSPENDED");
+  await expect(false, "MS3 must deactivate the services of a suspended garage");
+  await decide("VERIFIE");
+  await expect(true, "MS3 must reactivate the services");
+  console.log("Suspension: MS5 event applied by MS3, then reverted OK");
 }
 if (!process.argv.includes("--workflow")) process.exit(0);
 
@@ -223,12 +260,21 @@ const review = {
   rating: 5,
   comment: "Service rapide",
 };
+const reviewCount = async () =>
+  (await call(user, "pros/search?type=GARAGE")).find(
+    (p) => p.publicId === service.garageId,
+  ).nombreAvis;
+const reviewsBefore = await reviewCount();
 await call(user, "reviews", "POST", review, 201);
 await call(user, "reviews", "POST", review, 409);
 assert.ok(
   (await call(user, "reviews/garages/" + service.garageId + "/summary"))
     .count >= 1,
 );
+// MS6 published review.posted: MS5 counts one more review for this professional.
+for (let i = 0; i < 20 && (await reviewCount()) <= reviewsBefore; i++)
+  await wait(500);
+assert.equal(await reviewCount(), reviewsBefore + 1, "MS5 rating not updated");
 assert.equal(
   (await call(user, listing + "/historique-entretien")).interventionsTerminees,
   1,
