@@ -1,0 +1,1300 @@
+{
+  "info": {
+    "name": "Atelier 4 + 5 - MS3 integrations et securite Keycloak",
+    "description": "Atelier 4 (Feign, RabbitMQ) et Atelier 5 (OAuth2 / Keycloak). Lancer d'abord la requete du dossier \"Atelier 5\" qui obtient le jeton USER : il est stocke dans la variable tokenUser et envoye automatiquement (auth Bearer au niveau collection).",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json"
+  },
+  "variable": [
+    {
+      "key": "base",
+      "value": "http://localhost:8093"
+    },
+    {
+      "key": "ms1",
+      "value": "http://localhost:8081"
+    },
+    {
+      "key": "stubProfiles",
+      "value": "http://localhost:18085"
+    },
+    {
+      "key": "rabbit",
+      "value": "http://localhost:15672"
+    },
+    {
+      "key": "garageA",
+      "value": "44444444-4444-4444-4444-444444444444"
+    },
+    {
+      "key": "garageB",
+      "value": "33333333-3333-3333-3333-333333333333"
+    },
+    {
+      "key": "customerId",
+      "value": "11111111-1111-1111-1111-111111111111"
+    },
+    {
+      "key": "categoryId",
+      "value": ""
+    },
+    {
+      "key": "garageServiceA",
+      "value": ""
+    },
+    {
+      "key": "garageServiceB",
+      "value": ""
+    },
+    {
+      "key": "listingId",
+      "value": ""
+    },
+    {
+      "key": "repairRequestId",
+      "value": ""
+    },
+    {
+      "key": "appointmentId",
+      "value": ""
+    },
+    {
+      "key": "keycloak",
+      "value": "http://localhost:8180"
+    },
+    {
+      "key": "keycloakRealm",
+      "value": "autoworld"
+    },
+    {
+      "key": "clientId",
+      "value": "autoworld-client"
+    },
+    {
+      "key": "tokenUser",
+      "value": ""
+    },
+    {
+      "key": "tokenAdmin",
+      "value": ""
+    },
+    {
+      "key": "deleteCategoryId",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Atelier 5 - Securite Keycloak (jetons + droits)",
+      "item": [
+        {
+          "name": "1. Obtenir un jeton USER (user / password)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}"
+                },
+                {
+                  "key": "username",
+                  "value": "user"
+                },
+                {
+                  "key": "password",
+                  "value": "password"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloak}}/realms/{{keycloakRealm}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloak}}"
+              ],
+              "path": [
+                "realms",
+                "{{keycloakRealm}}",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('access_token present', function () { pm.expect(pm.response.json().access_token).to.be.a('string'); });",
+                  "pm.collectionVariables.set('tokenUser', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Obtenir un jeton ADMIN (admin / admin)",
+          "request": {
+            "method": "POST",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/x-www-form-urlencoded"
+              }
+            ],
+            "body": {
+              "mode": "urlencoded",
+              "urlencoded": [
+                {
+                  "key": "grant_type",
+                  "value": "password"
+                },
+                {
+                  "key": "client_id",
+                  "value": "{{clientId}}"
+                },
+                {
+                  "key": "username",
+                  "value": "admin"
+                },
+                {
+                  "key": "password",
+                  "value": "admin"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{keycloak}}/realms/{{keycloakRealm}}/protocol/openid-connect/token",
+              "host": [
+                "{{keycloak}}"
+              ],
+              "path": [
+                "realms",
+                "{{keycloakRealm}}",
+                "protocol",
+                "openid-connect",
+                "token"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('access_token present', function () { pm.expect(pm.response.json().access_token).to.be.a('string'); });",
+                  "pm.collectionVariables.set('tokenAdmin', pm.response.json().access_token);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Sans jeton - 401 attendu",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "noauth"
+            },
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/service-categories",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "service-categories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Avec jeton USER - 200 attendu",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/service-categories",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "service-categories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Creer une categorie jetable (USER)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Securite-Test\",\n  \"description\": \"Categorie jetable pour tester 403 puis 204\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/service-categories",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "service-categories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('deleteCategoryId', pm.response.json().id);"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "6. DELETE avec jeton USER - 403 attendu",
+          "request": {
+            "method": "DELETE",
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/service-categories/{{deleteCategoryId}}",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "service-categories",
+                "{{deleteCategoryId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('403 Forbidden', function () { pm.response.to.have.status(403); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "7. DELETE avec jeton ADMIN - 204 attendu",
+          "request": {
+            "method": "DELETE",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "{{tokenAdmin}}",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/service-categories/{{deleteCategoryId}}",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "service-categories",
+                "{{deleteCategoryId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('204 No Content', function () { pm.response.to.have.status(204); });"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "8. Jeton invalide - 401 attendu",
+          "request": {
+            "method": "GET",
+            "auth": {
+              "type": "bearer",
+              "bearer": [
+                {
+                  "key": "token",
+                  "value": "jeton.invalide.xyz",
+                  "type": "string"
+                }
+              ]
+            },
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/service-categories",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "service-categories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test('401 Unauthorized', function () { pm.response.to.have.status(401); });"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Donnees de depart",
+      "item": [
+        {
+          "name": "1. Creer une categorie de service",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"Freinage\",\n  \"description\": \"Systeme de freinage\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/service-categories",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "service-categories"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('categoryId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "2. Creer la prestation du garage A (bien note)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"garageId\": \"{{garageA}}\",\n  \"name\": \"Remplacement plaquettes\",\n  \"description\": \"Plaquettes avant\",\n  \"basePrice\": 150.00,\n  \"currency\": \"TND\",\n  \"estimatedDurationMinutes\": 90,\n  \"categoryId\": \"{{categoryId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/garage-services",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "garage-services"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('garageServiceA', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "3. Creer la prestation du garage B (mal note cote MS6)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"garageId\": \"{{garageB}}\",\n  \"name\": \"Diagnostic freinage\",\n  \"basePrice\": 80.00,\n  \"currency\": \"TND\",\n  \"estimatedDurationMinutes\": 60,\n  \"categoryId\": \"{{categoryId}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/garage-services",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "garage-services"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('garageServiceB', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "4. Creer une annonce MS1",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vendeurId\": 10,\n  \"titre\": \"BMW Serie 3 320d\",\n  \"description\": \"Berline diesel, entretien suivi\",\n  \"prix\": 45900.00,\n  \"negociable\": true,\n  \"statut\": \"PUBLIEE\",\n  \"vehicule\": { \"marque\": \"BMW\", \"modele\": \"Serie 3\", \"annee\": 2019, \"kilometrage\": 78000, \"carburant\": \"DIESEL\" }\n}"
+            },
+            "url": {
+              "raw": "{{ms1}}/api/listings",
+              "host": [
+                "{{ms1}}"
+              ],
+              "path": [
+                "api",
+                "listings"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.collectionVariables.set('listingId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "5. Creer une demande de reparation liee (F1)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"garageId\": \"{{garageA}}\",\n  \"vehicleListingId\": {{listingId}},\n  \"problemDescription\": \"Bruit moteur au demarrage et voyant frein allume\",\n  \"urgency\": \"HIGH\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/repair-requests",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "repair-requests"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.test('statut SUBMITTED', function () { pm.expect(pm.response.json().status).to.eql('SUBMITTED'); });",
+                  "pm.test('annonce MS1 enrichie', function () { pm.expect(pm.response.json().listingTitle).to.be.a('string'); });",
+                  "pm.collectionVariables.set('repairRequestId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "F2 - Estimation (MS1)",
+      "item": [
+        {
+          "name": "Estimation automatique de devis",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"garageServiceId\": \"{{garageServiceA}}\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/repair-requests/{{repairRequestId}}/estimate",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "repair-requests",
+                "{{repairRequestId}}",
+                "estimate"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('statut QUOTED', function () { pm.expect(pm.response.json().status).to.eql('QUOTED'); });",
+                  "pm.test('prix estime 212.63 TND', function () { pm.expect(pm.response.json().estimatedPrice).to.eql(212.63); });",
+                  "pm.test('duree 108 min', function () { pm.expect(pm.response.json().estimatedDurationMinutes).to.eql(108); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "F3 - Devis complet (MS5 + MS4)",
+      "item": [
+        {
+          "name": "Devis main d'oeuvre + pieces",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"garageServiceId\": \"{{garageServiceA}}\",\n  \"parts\": [\n    { \"partId\": 101, \"quantity\": 2 },\n    { \"partId\": 102, \"quantity\": 1 }\n  ]\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/repair-requests/{{repairRequestId}}/quote",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "repair-requests",
+                "{{repairRequestId}}",
+                "quote"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('total 425.50 TND', function () { pm.expect(pm.response.json().totalPrice).to.eql(425.50); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erreur stock insuffisant (piece 104)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"garageServiceId\": \"{{garageServiceA}}\",\n  \"parts\": [ { \"partId\": 104, \"quantity\": 1 } ]\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/repair-requests/{{repairRequestId}}/quote",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "repair-requests",
+                "{{repairRequestId}}",
+                "quote"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', function () { pm.response.to.have.status(409); });",
+                  "pm.test('message stock', function () { pm.expect(pm.response.json().message).to.include('Stock insuffisant'); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Erreur piece incompatible (999)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"garageServiceId\": \"{{garageServiceA}}\",\n  \"parts\": [ { \"partId\": 999, \"quantity\": 1 } ]\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/repair-requests/{{repairRequestId}}/quote",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "repair-requests",
+                "{{repairRequestId}}",
+                "quote"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', function () { pm.response.to.have.status(409); });",
+                  "pm.test('message compatibilite', function () { pm.expect(pm.response.json().message).to.include('incompatibles'); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "F4 - Rendez-vous (MS5 + MS6)",
+      "item": [
+        {
+          "name": "Refus garage mal note (409)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"garageId\": \"{{garageB}}\",\n  \"garageServiceId\": \"{{garageServiceB}}\",\n  \"scheduledAt\": \"2027-01-15T10:00:00\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/appointments",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "appointments"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', function () { pm.response.to.have.status(409); });",
+                  "pm.test('message reputation', function () { pm.expect(pm.response.json().message).to.include('Reputation faible'); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Confirmation malgre la note (201)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"garageId\": \"{{garageB}}\",\n  \"garageServiceId\": \"{{garageServiceB}}\",\n  \"scheduledAt\": \"2027-01-15T10:00:00\",\n  \"confirmLowRating\": true\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/appointments",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "appointments"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.test('statut CONFIRMED', function () { pm.expect(pm.response.json().status).to.eql('CONFIRMED'); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rendez-vous garage A (201, rappel programme)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"customerId\": \"{{customerId}}\",\n  \"garageId\": \"{{garageA}}\",\n  \"garageServiceId\": \"{{garageServiceA}}\",\n  \"repairRequestId\": \"{{repairRequestId}}\",\n  \"scheduledAt\": \"2027-01-15T14:00:00\",\n  \"notes\": \"Voyant frein allume\"\n}"
+            },
+            "url": {
+              "raw": "{{base}}/api/appointments",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "appointments"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('201 Created', function () { pm.response.to.have.status(201); });",
+                  "pm.test('note 4.3 / 12 avis', function () { pm.expect(pm.response.json().garageAverageRating).to.eql(4.3); });",
+                  "pm.collectionVariables.set('appointmentId', pm.response.json().id);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annuler le rendez-vous (200)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/appointments/{{appointmentId}}/cancel",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "{{appointmentId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('statut CANCELLED', function () { pm.expect(pm.response.json().status).to.eql('CANCELLED'); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Re-annulation refusee (409)",
+          "request": {
+            "method": "PUT",
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/appointments/{{appointmentId}}/cancel",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "appointments",
+                "{{appointmentId}}",
+                "cancel"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('409 Conflict', function () { pm.response.to.have.status(409); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A1 - Suspension garage (RabbitMQ)",
+      "item": [
+        {
+          "name": "Simuler la suspension (MS5 -> autoworld.profiles)",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{stubProfiles}}/simulate/garage-status?garageId={{garageA}}&status=SUSPENDED",
+              "host": [
+                "{{stubProfiles}}"
+              ],
+              "path": [
+                "simulate",
+                "garage-status"
+              ],
+              "query": [
+                {
+                  "key": "garageId",
+                  "value": "{{garageA}}"
+                },
+                {
+                  "key": "status",
+                  "value": "SUSPENDED"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.collectionVariables.set('suspendedEventId', pm.response.json().event.eventId);"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Verifier la demande rejetee",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": {
+              "raw": "{{base}}/api/repair-requests/{{repairRequestId}}",
+              "host": [
+                "{{base}}"
+              ],
+              "path": [
+                "api",
+                "repair-requests",
+                "{{repairRequestId}}"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });",
+                  "pm.test('statut REJECTED', function () { pm.expect(pm.response.json().status).to.eql('REJECTED'); });",
+                  "pm.test('commentaire de suspension', function () { pm.expect(pm.response.json().garageComment).to.include('garage suspendu'); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Rejouer le meme evenement (idempotence)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "autoworld"
+                },
+                {
+                  "key": "password",
+                  "value": "autoworld"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"properties\": {\n    \"content_type\": \"application/json\",\n    \"delivery_mode\": 2,\n    \"headers\": { \"__TypeId__\": \"com.autoworld.repairmaintenance.messaging.events.GarageStatusChangedEvent\" }\n  },\n  \"routing_key\": \"business.status.changed\",\n  \"payload\": \"{\\\"eventId\\\":\\\"{{suspendedEventId}}\\\",\\\"businessId\\\":\\\"{{garageA}}\\\",\\\"businessType\\\":\\\"GARAGE\\\",\\\"status\\\":\\\"SUSPENDED\\\",\\\"occurredAt\\\":\\\"2026-12-07T10:13:20Z\\\"}\",\n  \"payload_encoding\": \"string\"\n}"
+            },
+            "url": {
+              "raw": "{{rabbit}}/api/exchanges/%2F/autoworld.profiles/publish",
+              "host": [
+                "{{rabbit}}"
+              ],
+              "path": [
+                "api",
+                "exchanges",
+                "%2F",
+                "autoworld.profiles",
+                "publish"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK (routed)', function () { pm.response.to.have.status(200); });",
+                  "pm.test('message publie', function () { pm.expect(pm.response.json().routed).to.eql(true); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Reactiver le garage",
+          "request": {
+            "method": "POST",
+            "header": [],
+            "url": {
+              "raw": "{{stubProfiles}}/simulate/garage-status?garageId={{garageA}}&status=ACTIVE",
+              "host": [
+                "{{stubProfiles}}"
+              ],
+              "path": [
+                "simulate",
+                "garage-status"
+              ],
+              "query": [
+                {
+                  "key": "garageId",
+                  "value": "{{garageA}}"
+                },
+                {
+                  "key": "status",
+                  "value": "ACTIVE"
+                }
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "A2 / A3 - Files RabbitMQ",
+      "item": [
+        {
+          "name": "Lire ms6.notifications.repair",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "autoworld"
+                },
+                {
+                  "key": "password",
+                  "value": "autoworld"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 3,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}"
+            },
+            "url": {
+              "raw": "{{rabbit}}/api/queues/%2F/ms6.notifications.repair/get",
+              "host": [
+                "{{rabbit}}"
+              ],
+              "path": [
+                "api",
+                "queues",
+                "%2F",
+                "ms6.notifications.repair",
+                "get"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Lire ms6.notifications.appointment",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "autoworld"
+                },
+                {
+                  "key": "password",
+                  "value": "autoworld"
+                }
+              ]
+            },
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"count\": 5,\n  \"ackmode\": \"ack_requeue_true\",\n  \"encoding\": \"auto\"\n}"
+            },
+            "url": {
+              "raw": "{{rabbit}}/api/queues/%2F/ms6.notifications.appointment/get",
+              "host": [
+                "{{rabbit}}"
+              ],
+              "path": [
+                "api",
+                "queues",
+                "%2F",
+                "ms6.notifications.appointment",
+                "get"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        },
+        {
+          "name": "Etat de la file de rappel differe",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "auth": {
+              "type": "basic",
+              "basic": [
+                {
+                  "key": "username",
+                  "value": "autoworld"
+                },
+                {
+                  "key": "password",
+                  "value": "autoworld"
+                }
+              ]
+            },
+            "url": {
+              "raw": "{{rabbit}}/api/queues/%2F/ms3.appointment.reminder.delay",
+              "host": [
+                "{{rabbit}}"
+              ],
+              "path": [
+                "api",
+                "queues",
+                "%2F",
+                "ms3.appointment.reminder.delay"
+              ]
+            }
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "exec": [
+                  "pm.test('200 OK', function () { pm.response.to.have.status(200); });"
+                ],
+                "type": "text/javascript"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ],
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{tokenUser}}",
+        "type": "string"
+      }
+    ]
+  }
+}
