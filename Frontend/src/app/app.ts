@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Session } from './session';
 import { Booking, Car, Message, newCar, Offer, Repair, request, Service, Thread } from './api';
+import { ProfileTab } from './profile-tab';
 
 const inbox = 'interactions/messagerie/conversations';
 const tomorrow = () => {
@@ -13,12 +14,19 @@ const tomorrow = () => {
   ].join('-');
 };
 
-@Component({ selector: 'app-root', imports: [FormsModule], templateUrl: './app.html' })
+/** Screens kept in their own component: they load their data themselves. */
+const standalone = ['Profil'];
+
+@Component({
+  selector: 'app-root',
+  imports: [FormsModule, ProfileTab],
+  templateUrl: './app.html',
+})
 export class App {
   private changes = inject(ChangeDetectorRef);
   session = new Session();
   tab = 'Marché';
-  tabs = ['Marché', 'Atelier', 'Messages', 'Favoris'];
+  tabs = ['Marché', 'Atelier', 'Messages', 'Favoris', 'Profil'];
   busy = false;
   error = '';
   notice = '';
@@ -118,6 +126,7 @@ export class App {
     this.text = '';
     this.thread = undefined;
     this.opened = '';
+    if (standalone.includes(tab)) return;
     this.run(async () => {
       if (tab === 'Messages') this.threads = await this.api<Thread[]>(inbox);
       else {

@@ -71,10 +71,12 @@ services:
     <<: *postgres
     environment: { <<: *pg-env, POSTGRES_DB: repair_db }
     volumes: [repair-data:/var/lib/postgresql/data]
+  # PostgreSQL + PostGIS: MS5 searches the professionals within a radius (ST_DWithin)
   profiles-db:
     <<: *postgres
+    image: postgis/postgis:16-3.4-alpine
     environment: { <<: *pg-env, POSTGRES_DB: profile_db }
-    volumes: [profiles-data:/var/lib/postgresql/data]
+    volumes: [profiles-gis-data:/var/lib/postgresql/data]
   parts-db:
     <<: *postgres
     environment: { <<: *pg-env, POSTGRES_DB: parts_db }
@@ -179,11 +181,13 @@ services:
     depends_on:
       <<: *discovery
       profiles-db: *ready
+      rabbitmq: *ready
+      keycloak: *ready
     environment:
-      <<: *client
+      <<: [*client, *jwt]
       SERVER_PORT: 8085
       SPRING_DATASOURCE_URL: jdbc:postgresql://profiles-db:5432/profile_db
-    volumes: [profiles-logs:/tmp]
+    volumes: [profiles-logs:/tmp, profiles-uploads:/data/uploads]
 
   parts:
     <<: *spring
@@ -297,7 +301,8 @@ volumes:
   sales-data:
   interaction-data:
   repair-data:
-  profiles-data:
+  profiles-gis-data:
+  profiles-uploads:
   parts-data:
   rental-data:
   rabbit-data:

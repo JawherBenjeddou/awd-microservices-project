@@ -1,0 +1,18 @@
+# MS5 · Profils & professionnels (Nader Ayedi)
+# Served by the Config Server to profiles-professionals-service only, on top of the shared
+# application.properties. Database, RabbitMQ and Keycloak addresses come from Docker Compose.
+spring:
+  servlet:
+    multipart:
+      max-file-size: 10MB
+      max-request-size: 12MB
+
+autoworld:
+  # Verification documents (PDF / JPEG / PNG) are kept on the "profiles-uploads" volume
+  upload-dir: /data/uploads
+  cors:
+    allowed-origins: http://localhost:4200
+
+logging:
+  level:
+    com.autoworld.profile: INFO

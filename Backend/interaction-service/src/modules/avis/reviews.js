@@ -1,6 +1,7 @@
 const { Router } = require('express');
 const { DataTypes, fn, col, UniqueConstraintError } = require('sequelize');
 const { sequelize } = require('../../config/db');
+const { publish } = require('../../config/rabbitmq');
 
 const Review = sequelize.define('Review', {
   appointmentId: { type: DataTypes.UUID, primaryKey: true },
@@ -49,6 +50,9 @@ router.post('/', async (req, res) => {
   const { customerId: author, garageId } = await response.json();
   try {
     await Review.create({ appointmentId, author, garageId, rating, comment: comment.trim() });
+    // MS5 keeps the average rating of each professional: it consumes this event.
+    await publish('autoworld.events', 'review.posted',
+      { reviewId: appointmentId, garageId, note: rating, occurredAt: new Date().toISOString() });
     res.status(201).json({ appointmentId, garageId, rating });
   } catch (error) {
     if (error instanceof UniqueConstraintError) return res.status(409).json({ message: 'Avis déjà enregistré' });
