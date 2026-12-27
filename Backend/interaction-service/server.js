@@ -4,6 +4,7 @@ const { sequelize, ensureDatabase } = require('./src/config/db');
 const { createEurekaClient } = require('./src/eureka/eurekaClient');
 const { startRabbit } = require('./src/config/rabbitmq');
 const { setupMessagerieConsumers } = require('./src/modules/messagerie');
+const { setupPaiementsConsumers } = require('./src/modules/paiements/payments');
 
 async function start() {
   try {
@@ -28,7 +29,7 @@ async function start() {
   });
 
   // Asynchronous consumers of the events published by the Spring Boot services.
-  const rabbit = startRabbit([setupMessagerieConsumers]);
+  const rabbit = startRabbit([setupMessagerieConsumers, setupPaiementsConsumers]);
 
   let stopping = false;
   function shutdown(signal) {
