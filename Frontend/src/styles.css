@@ -428,6 +428,24 @@ footer {
   background: #f6e3e4;
   color: #893037;
 }
+.badge[data-status='EN_ATTENTE_PAIEMENT'] {
+  background: #fbf0d9;
+  color: #7a5200;
+}
+.badge[data-status='EN_COURS'] {
+  background: #e1ecf8;
+  color: #1d4f86;
+}
+.searchbar {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr)) auto;
+  gap: 16px;
+  align-items: end;
+  margin: 28px 0 18px;
+}
+.panel.entry.active {
+  border-color: var(--green);
+}
 .hours {
   display: grid;
   grid-template-columns: 1.2fr 1fr 1fr;
@@ -440,6 +458,9 @@ footer {
 @media (max-width: 980px) {
   .cards {
     grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+  .searchbar {
+    grid-template-columns: 1fr 1fr;
   }
   .intro {
     grid-template-columns: 48% 52%;

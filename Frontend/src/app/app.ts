@@ -2,6 +2,7 @@ import { ChangeDetectorRef, Component, inject } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Session } from './session';
 import { Booking, Car, Message, newCar, Offer, Repair, request, Service, Thread } from './api';
+import { LocationTab } from './location-tab';
 import { ProfileTab } from './profile-tab';
 
 const inbox = 'interactions/messagerie/conversations';
@@ -15,18 +16,18 @@ const tomorrow = () => {
 };
 
 /** Screens kept in their own component: they load their data themselves. */
-const standalone = ['Profil'];
+const standalone = ['Location', 'Profil'];
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, ProfileTab],
+  imports: [FormsModule, LocationTab, ProfileTab],
   templateUrl: './app.html',
 })
 export class App {
   private changes = inject(ChangeDetectorRef);
   session = new Session();
   tab = 'Marché';
-  tabs = ['Marché', 'Atelier', 'Messages', 'Favoris', 'Profil'];
+  tabs = ['Marché', 'Location', 'Atelier', 'Messages', 'Favoris', 'Profil'];
   busy = false;
   error = '';
   notice = '';
@@ -93,14 +94,14 @@ export class App {
   private api<T>(path: string, method = 'GET', body?: unknown) {
     return request<T>(this.session.token, path, method, body);
   }
-  async run(action: () => Promise<unknown>, success = '') {
+  async run(action: () => Promise<unknown>, success: string | (() => string) = '') {
     if (this.busy) return;
     this.busy = true;
     this.error = '';
     this.notice = '';
     try {
       await action();
-      this.notice = success;
+      this.notice = typeof success === 'function' ? success() : success;
     } catch (e) {
       this.error = e instanceof Error ? e.message : 'Erreur réseau';
     } finally {
