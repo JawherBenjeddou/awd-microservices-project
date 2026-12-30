@@ -47,12 +47,13 @@ public class CatalogueService {
         reference = normaliser(reference);
         marque = normaliser(marque);
         modele = normaliser(modele);
-        if ((marque == null) != (modele == null) || (annee != null && marque == null)
-                || (terme == null && reference == null && marque == null)) {
+        // Without any criterion the whole catalogue is returned: the "Pièces" screen opens on it.
+        if ((marque == null) != (modele == null) || (annee != null && marque == null)) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
-                    "Indiquez q, reference ou le couple marque et modele. L’année exige marque et modele.");
+                    "Indiquez la marque et le modele ensemble. L’année exige marque et modele.");
         }
-        return pieces.rechercher(terme, reference, marque, modele, annee)
+        return pieces.rechercher(ouVide(terme), ouVide(reference), ouVide(marque), ouVide(modele),
+                        annee == null ? 0 : annee)
                 .stream()
                 .map(piece -> new ResumePiece(piece.id(), piece.reference(), piece.nom(), piece.categorie(),
                         piece.fabricant(), compatibilites(piece)))
@@ -193,5 +194,9 @@ public class CatalogueService {
 
     private static String normaliser(String valeur) {
         return valeur == null || valeur.isBlank() ? null : valeur.trim();
+    }
+
+    private static String ouVide(String valeur) {
+        return valeur == null ? "" : valeur;
     }
 }

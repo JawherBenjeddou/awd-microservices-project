@@ -8,21 +8,25 @@ import com.autoworld.spareparts.domain.Piece;
 
 public interface PieceRepository extends JpaRepository<Piece, Long> {
 
+    /**
+     * Un critère absent vaut « '' » (texte) ou 0 (année), jamais null : PostgreSQL ne sait pas typer un
+     * paramètre null passé à lower(), alors que H2 l'accepte.
+     */
     @Query("""
         select p from Piece p
-        where (:terme is null or locate(lower(:terme), lower(p.reference)) > 0
-                             or locate(lower(:terme), lower(p.nom)) > 0)
-          and (:reference is null or lower(p.reference) = lower(:reference))
-          and (:marque is null or exists (
+        where (:terme = '' or locate(lower(:terme), lower(p.reference)) > 0
+                           or locate(lower(:terme), lower(p.nom)) > 0)
+          and (:reference = '' or lower(p.reference) = lower(:reference))
+          and (:marque = '' or exists (
                select c.id from Compatibilite c
                where c.piece = p and (c.marque = '*' or lower(c.marque) = lower(:marque))
                  and (c.modele = '*' or lower(c.modele) = lower(:modele))
-                 and (:annee is null or :annee between c.anneeDebut and c.anneeFin)))
+                 and (:annee = 0 or :annee between c.anneeDebut and c.anneeFin)))
         order by p.id
         """)
     List<Piece> rechercher(@Param("terme") String terme, @Param("reference") String reference,
                           @Param("marque") String marque, @Param("modele") String modele,
-                          @Param("annee") Integer annee);
+                          @Param("annee") int annee);
 
     /** Contrat MS3 : pièces compatibles avec un véhicule. Modèle « * » ou année 0 : critère ignoré. */
     @Query("""

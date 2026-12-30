@@ -76,7 +76,9 @@ public class PartsController {
         return ResponseEntity.created(URI.create("/api/parts/" + offre.pieceId())).body(offre);
     }
 
-    @Operation(summary = "Rechercher des pièces par référence, texte ou véhicule")
+    @Operation(summary = "Rechercher des pièces par référence, texte ou véhicule",
+            description = "Sans critère, tout le catalogue est renvoyé. La marque et le modèle vont ensemble ; "
+                    + "l’année les exige.")
     @ApiResponse(responseCode = "200", description = "Pièces correspondantes")
     @ApiResponse(responseCode = "400", description = "Critères de recherche invalides",
             content = @Content(mediaType = "application/problem+json",

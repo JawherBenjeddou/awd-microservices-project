@@ -214,6 +214,6 @@ class PartsServiceTest {
     }
 
     private long idPiece(String reference) {
-        return pieces.rechercher(null, reference, null, null, null).get(0).id();
+        return pieces.rechercher("", reference, "", "", 0).get(0).id();
     }
 }

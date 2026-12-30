@@ -166,6 +166,11 @@ class PlatformIntegrationTest {
         http.perform(get("/api/parts/search").with(client())
                         .param("marque", "Dacia").param("modele", "Logan").param("annee", "2021"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[*].reference", hasItem("UNI-001")));
+        // Sans critère, la recherche ouvre tout le catalogue ; une marque seule reste refusée.
+        http.perform(get("/api/parts/search").with(client()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$[*].reference", hasItem("UNI-001")));
+        http.perform(get("/api/parts/search").with(client()).param("marque", "Dacia"))
+                .andExpect(status().isBadRequest());
         // Hors des années couvertes, même un consommable universel n'est pas proposé.
         http.perform(get("/api/parts/compatible").with(client())
                         .param("marque", "Dacia").param("modele", "Logan").param("annee", "1995"))
