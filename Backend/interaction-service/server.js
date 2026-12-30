@@ -4,13 +4,15 @@ const { sequelize, ensureDatabase } = require('./src/config/db');
 const { createEurekaClient } = require('./src/eureka/eurekaClient');
 const { startRabbit } = require('./src/config/rabbitmq');
 const { setupMessagerieConsumers } = require('./src/modules/messagerie');
-const { setupPaiementsConsumers } = require('./src/modules/paiements/payments');
+const { setupPaiementsConsumers, preparerTable } = require('./src/modules/paiements/payments');
+const { setupNotificationsConsumers } = require('./src/modules/notifications');
 
 async function start() {
   try {
     await ensureDatabase();
     // Creates the tables of every module's models if they do not exist yet.
     await sequelize.sync();
+    await preparerTable();
     console.log('[db] database ready');
   } catch (error) {
     console.error('[db] initialization failed', error.message);
@@ -29,7 +31,7 @@ async function start() {
   });
 
   // Asynchronous consumers of the events published by the Spring Boot services.
-  const rabbit = startRabbit([setupMessagerieConsumers, setupPaiementsConsumers]);
+  const rabbit = startRabbit([setupMessagerieConsumers, setupPaiementsConsumers, setupNotificationsConsumers]);
 
   let stopping = false;
   function shutdown(signal) {

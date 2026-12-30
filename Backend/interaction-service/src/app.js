@@ -2,6 +2,9 @@ const { STATUS_CODES } = require('http');
 const express = require('express');
 const cors = require('cors');
 const messagerie = require('./modules/messagerie');
+const notifications = require('./modules/notifications');
+const moderation = require('./modules/moderation');
+const openapi = require('./openapi');
 const { appName, version, description, port } = require('./config/env');
 const { isDatabaseUp } = require('./config/db');
 
@@ -11,6 +14,14 @@ app.use(cors());
 app.use(express.json());
 app.use('/api/reviews', require('./modules/avis/reviews'));
 app.use('/api/payments', require('./modules/paiements/payments').router);
+app.use('/api/notifications', notifications.router);
+app.use('/api/reports', moderation.reports);
+app.use('/api/admin', moderation.admin);
+
+// OpenAPI document, read by the Swagger portal of the Gateway (same path as springdoc).
+app.get('/v3/api-docs', (req, res) => {
+  res.json(openapi);
+});
 
 // Shows which instance answered (useful with 2 instances behind the gateway).
 app.get('/api/interactions/hello', (req, res) => {
