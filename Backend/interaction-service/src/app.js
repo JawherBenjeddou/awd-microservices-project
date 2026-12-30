@@ -9,6 +9,7 @@ const app = express();
 
 app.use(cors());
 app.use(express.json());
+app.use('/api/interactions/notifications', require('./modules/repairNotifications').router);
 app.use('/api/reviews', require('./modules/avis/reviews'));
 app.use('/api/payments', require('./modules/paiements/payments').router);
 

@@ -55,6 +55,38 @@ async function call(token, path, method = "GET", body, expected = 200) {
 assert.equal((await fetch(api + "listings")).status, 401);
 const user = await login("user", process.env.AWD_USER_PASSWORD || "password");
 const admin = await login("admin", process.env.AWD_ADMIN_PASSWORD || "admin");
+async function expectNotification(referenceId, type) {
+  const path = "interactions/notifications";
+  const matches = (n) => n.referenceId === referenceId && n.type === type;
+  for (let i = 0; i < 30; i++) {
+    const row = (await call(user, path)).find(matches);
+    if (row) {
+      assert.ok(!(await call(admin, path)).some(matches), "Private notification leaked");
+      console.log(type, referenceId, row.message);
+      return;
+    }
+    await wait(500);
+  }
+  assert.fail("Missing notification " + type + " for " + referenceId);
+}
+
+// Creates a short-notice appointment and cancels it on the demo account.
+if (process.argv.includes("--notifications")) {
+  const service = (await call(user, "garage-services")).find((s) => s.active);
+  const appointment = await call(user, "appointments", "POST", {
+    garageServiceId: service.id, garageId: service.garageId,
+    scheduledAt: new Date(Date.now() + 12 * 3600000).toISOString().slice(0, 19),
+    vehicle: { vehicleBrand: "Demo", vehicleModel: "MS3", vehicleYear: 2023 },
+    notes: "Test notifications MS3",
+  }, 201);
+  try {
+    await expectNotification(appointment.id, "repair.appointment.reminder");
+  } finally {
+    await call(user, "appointments/" + appointment.id + "/cancel", "PUT");
+  }
+  await expectNotification(appointment.id, "repair.appointment.cancelled");
+  if (!process.argv.includes("--workflow")) process.exit(0);
+}
 await call(user, "garage-services", "POST", {}, 403);
 console.log("Keycloak and Gateway: 401, login and 403 OK");
 for (const [route, ports] of [
@@ -363,6 +395,7 @@ await call(
 await call(user, "quotes/" + repair.id + "/decision", "PUT", {
   accepted: true,
 });
+await expectNotification(repair.id, "repair.request.status-changed");
 await call(admin, path + "/status", "PUT", { status: "IN_PROGRESS" });
 await call(
   admin,
