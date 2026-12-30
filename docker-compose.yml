@@ -166,6 +166,7 @@ services:
     environment:
       EUREKA_HOSTS: eureka1:8761,eureka2:8762
       DB_HOST: interaction-db
+      # MS1 and MS4 are found in Eureka; MS2 and MS3 by their Compose name.
       REPAIR_URL: http://repair:8083
       RENTAL_URL: http://rental:8082
       DB_USER: autoworld
@@ -198,8 +199,11 @@ services:
     depends_on:
       <<: *discovery
       parts-db: *ready
+      keycloak: *ready
+      rabbitmq: *ready
+      interactions: *ready
     environment:
-      <<: *client
+      <<: [*client, *jwt]
       SERVER_PORT: 8084
       SPRING_DATASOURCE_URL: jdbc:postgresql://parts-db:5432/parts_db
     volumes: [parts-logs:/tmp]
