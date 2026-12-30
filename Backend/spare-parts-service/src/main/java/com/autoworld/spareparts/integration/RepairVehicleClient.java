@@ -13,6 +13,10 @@ public interface RepairVehicleClient {
     @GetMapping("/api/repair-requests/{id}")
     RepairRequest find(@PathVariable("id") UUID id);
 
-    record RepairRequest(UUID id, Vehicle vehicle) {}
+    record RepairRequest(UUID id, Vehicle vehicle, String problemDescription, String status) {
+        public RepairRequest(UUID id, Vehicle vehicle) {
+            this(id, vehicle, null, null);
+        }
+    }
     record Vehicle(String vehicleBrand, String vehicleModel, Integer vehicleYear) {}
 }

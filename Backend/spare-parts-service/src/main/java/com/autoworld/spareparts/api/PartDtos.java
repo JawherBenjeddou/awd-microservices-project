@@ -19,7 +19,12 @@ public final class PartDtos {
             @NotNull @Positive Long vendeurId,
             @NotNull EtatPiece etat,
             @NotNull @Positive @Digits(integer = 10, fraction = 2) BigDecimal prix,
-            @NotNull @PositiveOrZero Integer stock) {}
+            @NotNull @PositiveOrZero Integer stock,
+            @Positive Long listingId) {
+        public NouvelleOffre(Long pieceId, Long vendeurId, EtatPiece etat, BigDecimal prix, Integer stock) {
+            this(pieceId, vendeurId, etat, prix, stock, null);
+        }
+    }
 
     public record CompatibiliteVue(String marque, String modele, int anneeDebut, int anneeFin) {}
 

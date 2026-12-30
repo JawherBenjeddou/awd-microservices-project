@@ -19,6 +19,10 @@ import com.autoworld.spareparts.domain.OffrePiece;
 import com.autoworld.spareparts.domain.StatutCommande;
 import com.autoworld.spareparts.repository.CommandePiecesRepository;
 import com.autoworld.spareparts.repository.OffrePieceRepository;
+import com.autoworld.spareparts.events.PartsEvents;
+import com.autoworld.spareparts.catalogue.CatalogueService;
+import com.autoworld.spareparts.integration.VehicleProviders;
+import java.util.UUID;
 
 @Service
 @Transactional(readOnly = true)
@@ -28,10 +32,17 @@ public class CommandePiecesService {
 
     private final CommandePiecesRepository commandes;
     private final OffrePieceRepository offres;
+    private final PartsEvents events;
+    private final CatalogueService catalogue;
+    private final VehicleProviders providers;
 
-    public CommandePiecesService(CommandePiecesRepository commandes, OffrePieceRepository offres) {
+    public CommandePiecesService(CommandePiecesRepository commandes, OffrePieceRepository offres,
+            PartsEvents events, CatalogueService catalogue, VehicleProviders providers) {
         this.commandes = commandes;
         this.offres = offres;
+        this.events = events;
+        this.catalogue = catalogue;
+        this.providers = providers;
     }
 
     public CommandeVue commander(NouvelleCommande demande) {
@@ -44,7 +55,7 @@ public class CommandePiecesService {
         BigDecimal total = BigDecimal.ZERO;
         for (OffrePiece offre : disponibles) {
             long quantite = quantites.get(offre.id());
-            if (offre.stock() < quantite) {
+            if (!offre.active() || offre.stock() < quantite) {
                 throw new ResponseStatusException(HttpStatus.CONFLICT, "Stock insuffisant pour l’offre " + offre.id());
             }
             total = total.add(offre.prix().multiply(BigDecimal.valueOf(quantite)));
@@ -57,6 +68,16 @@ public class CommandePiecesService {
                 "L’initiation du paiement MS6 est indisponible dans cette validation.");
     }
 
+    public CommandeVue commanderPourReparation(UUID repairRequestId, NouvelleCommande demande) {
+        var vehicle = providers.repairRequest(repairRequestId);
+        for (var ligne : demande.lignes()) {
+            var offre = offres.findById(ligne.offreId()).orElseThrow(() ->
+                    new ResponseStatusException(HttpStatus.BAD_REQUEST, "Offre inconnue."));
+            catalogue.compatibiliteVehicule(offre.piece().id(), vehicle.marque(), vehicle.modele(), vehicle.annee());
+        }
+        return commander(demande);
+    }
+
     @Transactional
     public CommandeVue expedier(long id, DemandeExpedition demande) {
         CommandePieces commande = commandes.trouverPourExpedition(id).orElseThrow(() ->
@@ -65,6 +86,7 @@ public class CommandePiecesService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Seule une commande payée peut être expédiée.");
         }
         commande.expedier(demande.transporteur().trim(), demande.numeroSuivi().trim(), demande.livraisonPrevue());
+        events.shipped(commande);
         return vue(commande);
     }
 

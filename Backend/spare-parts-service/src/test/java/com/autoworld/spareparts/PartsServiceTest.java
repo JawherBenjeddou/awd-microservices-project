@@ -17,6 +17,7 @@ import com.autoworld.spareparts.domain.StatutCommande;
 import com.autoworld.spareparts.repository.CommandePiecesRepository;
 import com.autoworld.spareparts.repository.OffrePieceRepository;
 import com.autoworld.spareparts.repository.PieceRepository;
+import com.autoworld.spareparts.events.PartsEvents;
 
 import static org.hamcrest.Matchers.hasSize;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -28,6 +29,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 @SpringBootTest(properties = "eureka.client.enabled=false")
+@org.springframework.security.test.context.support.WithMockUser(roles = {"USER", "ADMIN"})
 @AutoConfigureMockMvc
 @ActiveProfiles("demo")
 class PartsServiceTest {
@@ -37,6 +39,7 @@ class PartsServiceTest {
     @Autowired PieceRepository pieces;
     @Autowired OffrePieceRepository offres;
     @Autowired CommandePiecesRepository commandes;
+    @Autowired PartsEvents events;
 
     @Test
     void rechercheParReferenceEtVehicule() throws Exception {
@@ -106,6 +109,9 @@ class PartsServiceTest {
         http.perform(put("/api/parts-orders/{id}/ship", id).contentType(MediaType.APPLICATION_JSON).content(expedition))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.statut").value("EXPEDIEE"))
                 .andExpect(jsonPath("$.expedition.numeroSuivi").value("TEST-001"));
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from parts_event_outbox where routing_key = 'PartOrderShipped' and payload like ?",
+                Integer.class, "%\"orderId\":" + id + ",%"));
         http.perform(get("/api/parts-orders/history").param("acheteurId", "902"))
                 .andExpect(status().isOk()).andExpect(jsonPath("$[0].expedition.numeroSuivi").value("TEST-001"));
         http.perform(put("/api/parts-orders/{id}/ship", id).contentType(MediaType.APPLICATION_JSON).content(expedition))
@@ -113,6 +119,37 @@ class PartsServiceTest {
         http.perform(put("/api/parts-orders/{id}/ship", Long.MAX_VALUE)
                         .contentType(MediaType.APPLICATION_JSON).content(expedition))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void confirmeUnPaiementUneSeuleFoisEtRetireLeStock() {
+        var offre = offres.findByPiece_IdOrderByPrixAscIdAsc(idPiece("RET-001")).get(0);
+        int stock = offre.stock();
+        var commande = new CommandePieces(903L, Instant.now(), offre.prix(), null,
+                StatutCommande.EN_ATTENTE_PAIEMENT);
+        commande.ajouterLigne(offre, 1);
+        long id = commandes.saveAndFlush(commande).id();
+        var event = new PartsEvents.PaymentCompleted("payment-test-903", 1, id, 903L, offre.prix());
+        events.paymentCompleted(event);
+        events.paymentCompleted(event);
+        assertEquals(StatutCommande.PAYEE, commandes.findById(id).orElseThrow().statut());
+        assertEquals(stock - 1, offres.findById(offre.id()).orElseThrow().stock());
+    }
+
+    @Test
+    void retireSeulementLesOffresAssocieesEtRefuseUneNouvelleOffre() throws Exception {
+        String payload = """
+                {"pieceId":1,"vendeurId":950,"etat":"NEUVE","prix":25,"stock":3,"listingId":987654}
+                """;
+        http.perform(post("/api/parts/offers").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isCreated());
+        var event = new PartsEvents.ListingRemoved("listing-test-987654", 1, 987654);
+        events.listingRemoved(event);
+        events.listingRemoved(event);
+        assertEquals(1, jdbc.queryForObject(
+                "select count(*) from offres_pieces where listing_id = ? and desactivee = true", Integer.class, 987654));
+        http.perform(post("/api/parts/offers").contentType(MediaType.APPLICATION_JSON).content(payload))
+                .andExpect(status().isConflict());
     }
 
     @Test

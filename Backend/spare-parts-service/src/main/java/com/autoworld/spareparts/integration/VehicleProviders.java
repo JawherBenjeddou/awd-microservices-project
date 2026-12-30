@@ -33,13 +33,18 @@ public class VehicleProviders {
     }
 
     public Vehicle repairRequest(UUID id) {
+        return repairContext(id).vehicle();
+    }
+
+    public RepairContext repairContext(UUID id) {
         String provider = RepairVehicleClient.SERVICE;
         var repair = request(provider, () -> repairs.find(id));
         if (repair == null || !id.equals(repair.id()) || repair.vehicle() == null) {
             throw incompatible(provider, null);
         }
         var vehicle = repair.vehicle();
-        return validated(provider, id.toString(), vehicle.vehicleBrand(), vehicle.vehicleModel(), vehicle.vehicleYear());
+        return new RepairContext(validated(provider, id.toString(), vehicle.vehicleBrand(),
+                vehicle.vehicleModel(), vehicle.vehicleYear()), repair.problemDescription(), repair.status());
     }
 
     private static Vehicle validated(String provider, String id, String brand, String model, Integer year) {
@@ -82,4 +87,5 @@ public class VehicleProviders {
     }
 
     public record Vehicle(String fournisseur, String sourceId, String marque, String modele, int annee) {}
+    public record RepairContext(Vehicle vehicle, String description, String statut) {}
 }

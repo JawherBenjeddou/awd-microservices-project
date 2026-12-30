@@ -39,6 +39,9 @@ public class OffrePiece {
     @Column(nullable = false)
     private int stock;
 
+    private Long listingId;
+    private Boolean desactivee;
+
     protected OffrePiece() {
     }
 
@@ -72,5 +75,24 @@ public class OffrePiece {
 
     public int stock() {
         return stock;
+    }
+
+    public boolean active() {
+        return !Boolean.TRUE.equals(desactivee);
+    }
+
+    public void associerAnnonce(Long listingId) {
+        this.listingId = listingId;
+    }
+
+    public void desactiver() {
+        desactivee = true;
+    }
+
+    public void retirerStock(int quantite) {
+        if (!active() || quantite <= 0 || stock < quantite) {
+            throw new IllegalStateException("Offre indisponible ou stock insuffisant.");
+        }
+        stock -= quantite;
     }
 }

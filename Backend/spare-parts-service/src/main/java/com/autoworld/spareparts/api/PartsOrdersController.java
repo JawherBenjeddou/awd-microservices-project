@@ -8,6 +8,7 @@ import io.swagger.v3.oas.annotations.tags.Tag;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.Positive;
 import java.util.List;
+import java.util.UUID;
 import org.springframework.http.ProblemDetail;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -43,9 +44,19 @@ public class PartsOrdersController {
     @ApiResponse(responseCode = "503", description = "Paiement MS6 indisponible. Aucune écriture réalisée.",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
+    @org.springframework.security.access.prepost.PreAuthorize("@partOwner.allows(authentication, #demande.acheteurId())")
     @PostMapping
     public CommandeVue commander(@Valid @RequestBody NouvelleCommande demande) {
         return commandes.commander(demande);
+    }
+
+    @org.springframework.security.access.prepost.PreAuthorize("@partOwner.allows(authentication, #demande.acheteurId())")
+    @PostMapping("/repair/{repairRequestId}")
+    @Operation(summary = "Valider les pièces compatibles avec la réparation avant paiement MS6")
+    @ApiResponse(responseCode = "503", description = "Contrat paiement MS6 indisponible")
+    public CommandeVue commanderPourReparation(@PathVariable UUID repairRequestId,
+            @Valid @RequestBody NouvelleCommande demande) {
+        return commandes.commanderPourReparation(repairRequestId, demande);
     }
 
     @Operation(summary = "Enregistrer l’expédition d’une commande payée")
@@ -69,6 +80,7 @@ public class PartsOrdersController {
     @ApiResponse(responseCode = "400", description = "Identifiant acheteur absent ou invalide",
             content = @Content(mediaType = "application/problem+json",
                     schema = @Schema(implementation = ProblemDetail.class)))
+    @org.springframework.security.access.prepost.PreAuthorize("@partOwner.allows(authentication, #acheteurId)")
     @GetMapping("/history")
     public List<CommandeVue> historique(@RequestParam @Positive long acheteurId) {
         return commandes.historique(acheteurId);

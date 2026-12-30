@@ -103,4 +103,13 @@ public class CommandePieces {
         expedition = new Expedition(this, transporteur, numeroSuivi, Instant.now(), livraisonPrevue);
         statut = StatutCommande.EXPEDIEE;
     }
+
+    public void confirmerPaiement(long idPaiement) {
+        if (statut != StatutCommande.EN_ATTENTE_PAIEMENT || idPaiement <= 0
+                || (paiementId != null && paiementId != idPaiement)) {
+            throw new IllegalStateException("Paiement incompatible avec la commande.");
+        }
+        paiementId = idPaiement;
+        statut = StatutCommande.PAYEE;
+    }
 }

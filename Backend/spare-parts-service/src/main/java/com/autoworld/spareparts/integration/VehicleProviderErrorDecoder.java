@@ -12,6 +12,7 @@ public class VehicleProviderErrorDecoder implements ErrorDecoder {
         String provider = methodKey.startsWith("SalesVehicleClient#")
                 ? SalesVehicleClient.SERVICE : RepairVehicleClient.SERVICE;
         return switch (response.status()) {
+            case 401, 403 -> new ResponseStatusException(HttpStatus.valueOf(response.status()), provider + " a refusé cet accès.");
             case 404 -> new VehicleProviderNotFound(provider);
             case 503, 504 -> VehicleProviders.unavailable(provider, null);
             default -> new ResponseStatusException(HttpStatus.BAD_GATEWAY,

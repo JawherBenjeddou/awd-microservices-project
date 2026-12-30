@@ -11,7 +11,9 @@ import org.springframework.cloud.openfeign.EnableFeignClients;
 import com.autoworld.spareparts.integration.SalesLoadBalancerConfiguration;
 import com.autoworld.spareparts.integration.SalesVehicleClient;
 
+@io.swagger.v3.oas.annotations.security.SecurityScheme(name = "BearerJWT", type = io.swagger.v3.oas.annotations.enums.SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 @OpenAPIDefinition(
+        security = @io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "BearerJWT"),
         info = @Info(title = "AutoWorld MS4 - Pièces détachées", version = "1.0.0"),
         servers = @Server(url = "/", description = "Origine de la documentation"))
 @EnableDiscoveryClient

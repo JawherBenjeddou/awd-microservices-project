@@ -15,6 +15,7 @@ import com.autoworld.spareparts.domain.OffrePiece;
 import com.autoworld.spareparts.domain.Piece;
 import com.autoworld.spareparts.repository.OffrePieceRepository;
 import com.autoworld.spareparts.repository.PieceRepository;
+import com.autoworld.spareparts.events.ListingRegistry;
 
 @Service
 @Transactional(readOnly = true)
@@ -22,11 +23,13 @@ public class CatalogueService {
 
     private final PieceRepository pieces;
     private final OffrePieceRepository offres;
+    private final ListingRegistry listings;
     private volatile boolean disponible = true;
 
-    public CatalogueService(PieceRepository pieces, OffrePieceRepository offres) {
+    public CatalogueService(PieceRepository pieces, OffrePieceRepository offres, ListingRegistry listings) {
         this.pieces = pieces;
         this.offres = offres;
+        this.listings = listings;
     }
 
     public List<ResumePiece> rechercher(String terme, String reference, String marque, String modele, Integer annee) {
@@ -83,8 +86,12 @@ public class CatalogueService {
         verifierDisponibilite();
         Piece piece = pieces.findById(demande.pieceId()).orElseThrow(() ->
                 new ResponseStatusException(HttpStatus.BAD_REQUEST, "La pièce de l’offre est inconnue."));
-        return offreVue(offres.save(new OffrePiece(piece, demande.vendeurId(),
-                demande.etat(), demande.prix(), demande.stock())));
+        if (demande.listingId() != null && listings.lock(demande.listingId()).removed()) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "L’annonce associée a été retirée.");
+        }
+        OffrePiece offre = new OffrePiece(piece, demande.vendeurId(), demande.etat(), demande.prix(), demande.stock());
+        offre.associerAnnonce(demande.listingId());
+        return offreVue(offres.save(offre));
     }
 
     long verifierCatalogue() {
@@ -109,7 +116,8 @@ public class CatalogueService {
     }
 
     private List<OffreVue> offresPour(long id) {
-        return offres.findByPiece_IdOrderByPrixAscIdAsc(id).stream().map(CatalogueService::offreVue).toList();
+        return offres.findByPiece_IdOrderByPrixAscIdAsc(id).stream().filter(OffrePiece::active)
+                .map(CatalogueService::offreVue).toList();
     }
 
     private static OffreVue offreVue(OffrePiece offre) {
