@@ -9,6 +9,9 @@ const { appName, version, description, port } = require('./config/env');
 const { isDatabaseUp } = require('./config/db');
 
 const app = express();
+// A route is matched as it is written. Express would also answer /api/payments/5/REFUND, a path
+// the Gateway does not name: its rules on who may call what describe the lower-case paths.
+app.set('case sensitive routing', true);
 
 app.use(cors());
 app.use(express.json());

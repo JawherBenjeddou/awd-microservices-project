@@ -27,8 +27,13 @@ attente sur elle. Le titre et le vendeur de l'annonce sont copiés dans le signa
 - **REJETER** : le signalement passe à `REJETE`, l'annonce reste en ligne, l'auteur est notifié.
 - **RETIRER** : MS6 publie `ListingRemoved` `{eventId, version, listingId, vendeurId, titre, motif}`
   sur l'exchange `autoworld.events`, puis clôt en `ACCEPTE` tous les signalements ouverts sur
-  l'annonce et notifie leurs auteurs. L'événement est publié **avant** l'enregistrement : sans
-  RabbitMQ la décision est refusée (`503`) au lieu d'être notée sans jamais être appliquée.
+  l'annonce et notifie leurs auteurs. L'événement est publié **avant** l'enregistrement, et MS6
+  attend que RabbitMQ le confirme : sans RabbitMQ la décision est refusée (`503`) au lieu d'être
+  notée sans jamais être appliquée.
+
+Une décision se prend dans une transaction qui verrouille les signalements ouverts de l'annonce :
+si deux administrateurs décident au même moment, le second reçoit `409` (« déjà traité ») au lieu
+d'écraser la décision du premier.
 
 Trois services appliquent `ListingRemoved`, chacun dans sa propre queue durable :
 

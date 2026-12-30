@@ -2,7 +2,7 @@ const { Router } = require('express');
 const { randomUUID } = require('crypto');
 const { DataTypes } = require('sequelize');
 const { sequelize } = require('../../config/db');
-const { publish } = require('../../config/rabbitmq');
+const { publish, consume } = require('../../config/rabbitmq');
 const { resolveServiceUrl } = require('../../services/serviceDiscovery');
 
 // Paiements module (owner: Jihen Bjaoui). MS2 (vehicle-rental-service) opens one payment per
@@ -46,8 +46,20 @@ async function preparerTable() {
   }
   if (!colonnes.commandeId) {
     await table.addColumn(Payment.tableName, 'commandeId', { type: DataTypes.BIGINT, allowNull: true });
+  }
+  // Checked on its own: a start interrupted after the column above was added still ends here.
+  if (colonnes.reservationId.allowNull === false) {
     await table.changeColumn(Payment.tableName, 'reservationId', { type: DataTypes.BIGINT, allowNull: true });
   }
+}
+
+// Changes a payment only if it still has the status that was read. Two requests on the same payment
+// (the customer pays while the order is being cancelled) cannot both win: the second one changes
+// nothing and gets false. The payment then holds what the database contains.
+async function passer(payment, depuis, valeurs) {
+  const [modifies] = await Payment.update(valeurs, { where: { id: payment.id, statut: depuis } });
+  await payment.reload();
+  return modifies === 1;
 }
 
 function erreur(status, message) {
@@ -104,7 +116,7 @@ async function verifierCommande(payment, authorization) {
   if (order.status >= 500) throw indisponible();
   const statutCommande = order.ok ? (await order.json()).statut : null;
   if (statutCommande !== 'EN_ATTENTE_PAIEMENT') {
-    if (statutCommande === 'ANNULEE') await payment.update({ statut: 'CANCELLED' });
+    if (statutCommande === 'ANNULEE') await passer(payment, 'PENDING', { statut: 'CANCELLED' });
     throw erreur(409, "Cette commande n'attend plus de paiement");
   }
 }
@@ -125,7 +137,8 @@ async function ouvrirPourCommande(body, res) {
   res.status(ouvert ? 200 : 201).json({ paiementId: payment.id, statut: payment.statut });
 }
 
-const router = Router();
+// The Gateway names these paths in lower case to keep "refund" for MS2 and MS4: they are matched as written.
+const router = Router({ caseSensitive: true });
 
 // MS2 -> MS6 (OpenFeign): opens the payment of a booking. Body: PaymentRequest of MS2.
 // MS4 -> MS6 (OpenFeign): a body with "commandeId" opens the payment of a parts order.
@@ -167,11 +180,10 @@ router.get('/:id', async (req, res) => {
 router.post('/:id/pay', async (req, res) => {
   const payment = await trouver(req.params.id);
   exigerProprietaire(req, payment);
-  if (payment.statut === 'REFUNDED' || payment.statut === 'CANCELLED') {
-    throw erreur(409, payment.objet === 'PIECES'
-      ? 'Ce paiement est clos : la commande a été annulée'
-      : 'Ce paiement est clos : la réservation a été annulée');
-  }
+  const clos = () => erreur(409, payment.objet === 'PIECES'
+    ? 'Ce paiement est clos : la commande a été annulée'
+    : 'Ce paiement est clos : la réservation a été annulée');
+  if (payment.statut === 'REFUNDED' || payment.statut === 'CANCELLED') throw clos();
   if (payment.statut === 'PENDING') {
     const methode = (req.body && req.body.methode) || 'CARTE';
     if (!['CARTE', 'E_DINAR', 'VIREMENT'].includes(methode)) {
@@ -194,12 +206,16 @@ router.post('/:id/pay', async (req, res) => {
       }
       const statutReservation = booking.ok ? (await booking.json()).statut : null;
       if (statutReservation !== 'EN_ATTENTE_PAIEMENT') {
-        if (statutReservation === 'ANNULEE') await payment.update({ statut: 'CANCELLED' });
+        if (statutReservation === 'ANNULEE') await passer(payment, 'PENDING', { statut: 'CANCELLED' });
         throw erreur(409, "Cette réservation n'attend plus de paiement");
       }
     }
-    await payment.update({ statut: 'COMPLETED', cautionStatut: Number(payment.caution) > 0 ? 'BLOQUEE' : 'NON_BLOQUEE',
+    const paye = await passer(payment, 'PENDING', { statut: 'COMPLETED',
+      cautionStatut: Number(payment.caution) > 0 ? 'BLOQUEE' : 'NON_BLOQUEE',
       methode, reference: `PAY-${randomUUID().slice(0, 8).toUpperCase()}`, payeLe: new Date() });
+    // Closed in the meantime by a cancellation: nothing is debited. Paid in the meantime by the
+    // same customer (double click): the payment already stored is the answer.
+    if (!paye && payment.statut !== 'COMPLETED') throw clos();
   }
   // Also sent again when an already paid payment is paid twice: MS2 ignores the duplicate, and a
   // confirmation lost while RabbitMQ was down is recovered this way.
@@ -218,10 +234,19 @@ router.post('/:id/pay', async (req, res) => {
 // an unpaid one is closed. Calling it twice gives the same answer.
 router.post('/:id/refund', async (req, res) => {
   const payment = await trouver(req.params.id);
-  if (payment.statut === 'COMPLETED') {
-    await payment.update({ statut: 'REFUNDED', cautionStatut: Number(payment.caution) > 0 ? 'LIBEREE' : 'NON_BLOQUEE' });
-  } else if (payment.statut === 'PENDING') {
-    await payment.update({ statut: 'CANCELLED' });
+  // A second look when the customer paid between the read and the write: the payment is then refunded.
+  for (let essai = 0; essai < 2; essai += 1) {
+    if (payment.statut === 'COMPLETED') {
+      if (await passer(payment, 'COMPLETED',
+        { statut: 'REFUNDED', cautionStatut: Number(payment.caution) > 0 ? 'LIBEREE' : 'NON_BLOQUEE' })) break;
+    } else if (payment.statut === 'PENDING') {
+      if (await passer(payment, 'PENDING', { statut: 'CANCELLED' })) break;
+    } else {
+      break;
+    }
+  }
+  if (payment.statut === 'PENDING' || payment.statut === 'COMPLETED') {
+    throw erreur(409, 'Paiement modifié au même moment : réessayez');
   }
   res.json({ paiementId: payment.id, statut: payment.statut });
 });
@@ -249,30 +274,8 @@ async function dommageSignale(evt) {
 // Same exchange as MS2 and MS5 (topic, durable). The queue is durable: an event published while
 // MS6 is stopped waits in RabbitMQ. A failed handling is retried once, then dropped.
 async function setupPaiementsConsumers(channel) {
-  const queue = 'paiements.damage-reported';
-  await channel.assertExchange(EXCHANGE, 'topic', { durable: true });
-  await channel.assertQueue(queue, { durable: true });
-  await channel.bindQueue(queue, EXCHANGE, 'damage.reported');
-  await channel.consume(queue, async (msg) => {
-    if (!msg) return;
-    let evt;
-    try {
-      evt = JSON.parse(msg.content.toString('utf8'));
-    } catch {
-      console.error(`[paiements] ${queue} : message illisible, ignore`);
-      channel.nack(msg, false, false);
-      return;
-    }
-    try {
-      await dommageSignale(evt);
-      channel.ack(msg);
-    } catch (error) {
-      const requeue = !msg.fields.redelivered;
-      console.error(`[paiements] ${queue} : echec du traitement (${error.message})${requeue ? ', nouvel essai' : ', abandon'}`);
-      channel.nack(msg, false, requeue);
-    }
-  });
-  console.log(`[paiements] ecoute de la queue ${queue} (${EXCHANGE} / damage.reported)`);
+  await consume(channel, { label: 'paiements', exchange: EXCHANGE, queue: 'paiements.damage-reported',
+    keys: ['damage.reported'], handler: dommageSignale });
 }
 
 module.exports = { router, setupPaiementsConsumers, preparerTable };

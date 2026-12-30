@@ -116,7 +116,7 @@ async function plateforme(evt, cle) {
   if (cle === 'damage.reported') {
     await notifier({ destinataire: evt.clientId, type: cle, evenementId: `damage-${evt.reservationId}`, ecran: 'Location',
       titre: 'Dommage constaté au retour',
-      message: `Réservation n° ${evt.reservationId} : ${evt.dommages || 'dommage signalé par l’agence'}. La caution est retenue.` });
+      message: `Réservation n° ${evt.reservationId} : ${evt.dommages || 'dommage signalé par l’agence'}. Si une caution a été versée, elle est retenue.` });
   } else if (cle === 'ListingRemoved') {
     await notifier({ destinataire: evt.vendeurId, type: cle, evenementId: evt.eventId, ecran: 'Marché',
       titre: 'Annonce retirée par la modération',
@@ -149,7 +149,7 @@ function destinataires(req) {
   return identities;
 }
 
-const router = Router();
+const router = Router({ caseSensitive: true });
 
 // Notifications of the caller, most recent first. ?nonLues=true keeps the unread ones.
 router.get('/', async (req, res) => {

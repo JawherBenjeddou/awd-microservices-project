@@ -65,7 +65,7 @@ function texte(value, max) {
   return value.trim();
 }
 
-const reports = Router();
+const reports = Router({ caseSensitive: true });
 
 // A user reports a listing. MS6 asks MS1 (with the token of the user) that the listing exists
 // and is still on the market, and keeps its title and its seller.
@@ -109,37 +109,47 @@ reports.put('/:id/decision', async (req, res) => {
   const { decision } = req.body || {};
   if (!['RETIRER', 'REJETER'].includes(decision)) throw new HttpError(400, 'decision : RETIRER ou REJETER');
   const commentaire = texte(req.body.commentaire, 500);
-  const report = await trouver(req.params.id);
-  if (report.statut !== 'EN_ATTENTE') throw new HttpError(409, 'Ce signalement a déjà été traité');
+  const { id, annonceId } = await trouver(req.params.id);
   const decide = { commentaire, decideParId: admin.profileId || admin.userId, decideLe: new Date() };
 
-  if (decision === 'REJETER') {
-    await report.update({ ...decide, statut: 'REJETE' });
+  // The open reports of the listing are locked, always in the same order, until the decision is
+  // saved: a second administrator deciding at the same moment waits, then finds the report handled.
+  const clos = await sequelize.transaction(async (transaction) => {
+    const ouverts = await Report.findAll({ where: { annonceId, statut: 'EN_ATTENTE' }, order: [['id', 'ASC']],
+      transaction, lock: transaction.LOCK.UPDATE });
+    const report = ouverts.find((ouvert) => ouvert.id === id);
+    if (!report) throw new HttpError(409, 'Ce signalement a déjà été traité');
+
+    if (decision === 'REJETER') {
+      await report.update({ ...decide, statut: 'REJETE' }, { transaction });
+      return [report];
+    }
+    // Published before the decision is saved: without RabbitMQ the listing would stay on the market,
+    // so nothing is saved and the administrator tries again. The event id is the same on a retry.
+    const publie = await publish(EXCHANGE, 'ListingRemoved', {
+      eventId: `report-${report.id}`, version: 1, listingId: Number(report.annonceId),
+      vendeurId: Number(report.vendeurId), titre: report.annonceTitre,
+      motif: commentaire || LIBELLES[report.motif], occurredAt: new Date().toISOString(),
+    }, { 'x-actor-sub': admin.userId || `profil-${admin.profileId}` });
+    if (!publie) throw new HttpError(503, 'RabbitMQ est indisponible : décision non enregistrée, réessayez');
+    // Every open report about this listing is answered by the same decision.
+    for (const ouvert of ouverts) {
+      await ouvert.update({ ...decide, statut: 'ACCEPTE' }, { transaction });
+    }
+    return ouverts;
+  });
+
+  // Told once the decision is saved.
+  for (const report of clos) {
     await notifier({ destinataire: report.auteurId, type: 'moderation.signalement', ecran: 'Marché',
-      evenementId: `report-${report.id}`, titre: 'Signalement examiné',
-      message: `Après vérification, « ${report.annonceTitre} » reste en ligne.` });
-    return res.json(vue(report));
+      evenementId: `report-${report.id}`, ...(decision === 'REJETER'
+        ? { titre: 'Signalement examiné', message: `Après vérification, « ${report.annonceTitre} » reste en ligne.` }
+        : { titre: 'Signalement accepté',
+          message: `« ${report.annonceTitre} » a été retirée du marché. Merci de votre vigilance.` }) });
   }
-
-  // Published before the decision is saved: without RabbitMQ the listing would stay on the market,
-  // so nothing is saved and the administrator tries again. The event id is the same on a retry.
-  const publie = await publish(EXCHANGE, 'ListingRemoved', {
-    eventId: `report-${report.id}`, version: 1, listingId: Number(report.annonceId),
-    vendeurId: Number(report.vendeurId), titre: report.annonceTitre,
-    motif: commentaire || LIBELLES[report.motif], occurredAt: new Date().toISOString(),
-  }, { 'x-actor-sub': admin.userId || `profil-${admin.profileId}` });
-  if (!publie) throw new HttpError(503, 'RabbitMQ est indisponible : décision non enregistrée, réessayez');
-
-  // Every open report about this listing is answered by the same decision.
-  const ouverts = await Report.findAll({ where: { annonceId: report.annonceId, statut: 'EN_ATTENTE' } });
-  for (const ouvert of ouverts) {
-    await ouvert.update({ ...decide, statut: 'ACCEPTE' });
-    await notifier({ destinataire: ouvert.auteurId, type: 'moderation.signalement', ecran: 'Marché',
-      evenementId: `report-${ouvert.id}`, titre: 'Signalement accepté',
-      message: `« ${ouvert.annonceTitre} » a été retirée du marché. Merci de votre vigilance.` });
-  }
-  await report.reload();
-  res.json({ ...vue(report), signalementsClos: ouverts.length, evenementPublie: true });
+  const report = clos.find((ferme) => ferme.id === id);
+  res.json(decision === 'REJETER' ? vue(report)
+    : { ...vue(report), signalementsClos: clos.length, evenementPublie: true });
 });
 
 // ---- Statistics of the shared service, for the administrator. Mounted on /api/admin. ----
@@ -148,7 +158,7 @@ async function compter(model, where = {}) {
   return sequelize.models[model].count({ where });
 }
 
-const admin = Router();
+const admin = Router({ caseSensitive: true });
 
 admin.get('/stats', async (req, res) => {
   requireAdmin(req);

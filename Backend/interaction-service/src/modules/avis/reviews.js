@@ -11,7 +11,7 @@ const Review = sequelize.define('Review', {
   comment: { type: DataTypes.STRING(500), allowNull: false },
 }, { indexes: [{ fields: ['garageId'] }] });
 
-const router = Router();
+const router = Router({ caseSensitive: true });
 const uuid = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/i;
 
 router.get('/garages/:id/summary', async (req, res) => {

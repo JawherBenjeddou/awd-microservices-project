@@ -16,7 +16,9 @@ ou `PIECES`.
 | GET | `/api/payments` | client | Paiements du client connecté (`X-Profile-Id` posé par la Gateway). |
 | POST | `/api/payments/{id}/pay` | client | Paie : `{methode: CARTE \| E_DINAR \| VIREMENT}`. |
 
-La Gateway refuse à un navigateur `POST /api/payments` et `POST /api/payments/{id}/refund` : seuls MS2 et MS4 les appellent.
+La Gateway refuse à un navigateur `POST /api/payments` et `POST /api/payments/{id}/refund`, quelle que soit la casse du chemin : seuls MS2 et MS4 les appellent. MS6 ne répond lui-même à une route que telle qu'elle est écrite.
+
+Un paiement ne change d'état que s'il a encore celui qui vient d'être lu (`UPDATE ... WHERE statut = ...`) : si le client paie pendant que sa commande est annulée, une seule des deux demandes l'emporte. Soit le paiement est clos et le client reçoit `409` sans être débité, soit il est payé puis remboursé par l'annulation.
 
 ## Payer
 

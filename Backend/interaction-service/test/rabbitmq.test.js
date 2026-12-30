@@ -65,6 +65,20 @@ test('drops a message that is not JSON without calling the handler', () => quiet
   assert.deepEqual(channel.calls, [['nack', false]]);
 }));
 
+test('goes on when the connection dropped before the acknowledgement', () => quiet(async () => {
+  const warn = console.warn;
+  console.warn = () => {};
+  try {
+    const closed = () => { throw new Error('Channel closed'); };
+    for (const handler of [async () => {}, async () => { throw new Error('database down'); }]) {
+      const channel = Object.assign(fakeChannel(), { ack: closed, nack: closed });
+      await consume(channel, { label: 't', exchange: 'x', queue: 'q', keys: [], handler });
+      await channel.deliver(message({}));
+      await channel.deliver(message('pas du json'));
+    }
+  } finally { console.warn = warn; }
+}));
+
 test('publish answers false instead of failing while RabbitMQ is away', () => quiet(async () => {
   const warn = console.warn;
   console.warn = () => {};

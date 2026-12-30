@@ -30,7 +30,7 @@ Shared pieces a module can reuse:
 
 | File | Use |
 |------|-----|
-| `src/config/rabbitmq.js` | `startRabbit([setup])`: one RabbitMQ connection, reconnects every 5 s; each module passes a function that declares its queues and consumers. `consume(channel, {exchange, queue, keys, handler})` declares a durable queue and acknowledges; `publish(exchange, key, payload, headers)` |
+| `src/config/rabbitmq.js` | `startRabbit([setup])`: one RabbitMQ connection, reconnects every 5 s; each module passes a function that declares its queues and consumers. `consume(channel, {exchange, queue, keys, handler})` declares a durable queue and acknowledges; `publish(exchange, key, payload, headers)` answers `true` once the broker has confirmed the event (publisher confirms), `false` otherwise |
 | `src/services/identity.js` | `caller(req)`, `requireProfile(req)`, `requireAdmin(req)`: who calls, from the headers set by the Gateway |
 | `src/openapi.js` | OpenAPI 3 document of the whole service, served at `/v3/api-docs` and listed in the Swagger portal of the Gateway |
 | `src/services/serviceDiscovery.js` | `resolveServiceUrl('VEHICLE-SALES-SERVICE')`: address of a Spring Boot service from Eureka (UP instances in turn) |
@@ -93,9 +93,12 @@ exiting.
 npm test       # node --test, no database and no broker needed
 ```
 
-14 tests: who calls according to the Gateway headers (`identity.js`), what a RabbitMQ consumer does
-with a handled, failed or unreadable message (`rabbitmq.js`), and the OpenAPI document compared
-with the routes Express really serves: a route added without its documentation fails the build.
+16 tests: who calls according to the Gateway headers (`identity.js`), what a RabbitMQ consumer does
+with a handled, failed or unreadable message, or when the connection drops before the
+acknowledgement (`rabbitmq.js`), the OpenAPI document compared with the routes Express really
+serves (a route added without its documentation fails the build), and the routing itself: a route
+is answered only as it is written, because the Gateway decides who may call a path and names the
+paths in lower case (`POST /api/payments/5/REFUND` must not reach the refund of MS2 and MS4).
 On a running platform, `node scripts/verify.mjs` (repository root) checks the modules end to end.
 
 ## Run a second instance (port 8096)
