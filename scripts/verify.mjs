@@ -7,6 +7,7 @@
 // --suspension suspends then reactivates the garage "Garage du Port" (MS5 → RabbitMQ → MS3):
 // its open requests and appointments are cancelled, so it is a separate option.
 import assert from "node:assert/strict";
+import { request } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 
 const base = process.env.AUTOWORLD_URL || "http://localhost:4200";
@@ -55,6 +56,21 @@ async function call(token, path, method = "GET", body, expected = 200) {
       text.slice(0, 300),
   );
   return text && JSON.parse(text);
+}
+/** Status of a GET sent straight to the Gateway with extra headers; fetch refuses to send "Connection". */
+function statusWith(token, path, headers) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(gateway + "/api/" + path);
+    request(
+      { host: url.hostname, port: url.port, path: url.pathname, headers: { Authorization: "Bearer " + token, ...headers } },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      },
+    )
+      .on("error", reject)
+      .end();
+  });
 }
 
 assert.equal((await fetch(api + "listings")).status, 401);
@@ -113,6 +129,9 @@ assert.ok(Array.isArray(await call(user, "rentals/vehicles")));
 await call(user, "rentals/vehicles", "POST", {}, 403);
 await call(user, "payments", "POST", {}, 403);
 await call(user, "payments/1/refund", "POST", {}, 403);
+// MS6 would answer the same route under another spelling: the Gateway refuses that one too.
+await call(user, "payments/1/REFUND", "POST", {}, 403);
+await call(user, "payments/1/Refund/", "POST", {}, 403);
 assert.ok(Array.isArray(await call(user, "bookings/history")));
 console.log("Rental: 401 without token, fleet reserved to agencies, payments reserved to MS2 and MS4 OK");
 
@@ -274,6 +293,9 @@ if (process.argv.includes("--parts")) {
   await pay(user, first.paiementId);
   await wait(1500);
   assert.equal(await stock(), 1, "A repeated PaymentCompleted must not take the stock twice");
+  // A buyer cannot take their money back and keep the order: the refund belongs to MS4.
+  await call(user, "payments/" + first.paiementId + "/REFUND", "POST", {}, 403);
+  assert.equal((await payment(user, first.paiementId)).statut, "COMPLETED");
   await call(user, "parts-orders/" + first.id + "/cancel", "PUT", undefined, 409);
 
   // An unpaid order is cancelled by its buyer: its payment is closed in MS6.
@@ -288,6 +310,16 @@ if (process.argv.includes("--parts")) {
   const mine = await order(user, 2, 1);
   const theirs = await order(admin, 1, 1);
   await call(user, "parts-orders/" + theirs.id, "GET", undefined, 403);
+  // Nor the payment of somebody else, even by asking the Gateway to drop the header that names
+  // the caller ("Connection" lists headers a proxy must not forward).
+  await call(user, "payments/" + theirs.paiementId, "GET", undefined, 403);
+  const dropProfile = { Connection: "keep-alive, X-Profile-Id" };
+  assert.equal(
+    await statusWith(user, "payments/" + theirs.paiementId, dropProfile),
+    403,
+    "The Gateway must keep the identity headers it writes",
+  );
+  assert.equal(await statusWith(admin, "payments/" + theirs.paiementId, dropProfile), 200);
   await pay(user, mine.paiementId);
   await until(() => read(user, mine.id), (o) => o.statut === "PAYEE", "The first payment must win");
   await pay(admin, theirs.paiementId);
@@ -351,6 +383,12 @@ if (process.argv.includes("--parts")) {
   const accepted = await report("FRAUDE");
   assert.equal((await decide(admin, accepted.id, "RETIRER")).statut, "ACCEPTE");
   await until(() => call(user, "listings/" + car.id), (l) => l.statut === "RETIREE", "MS1 must withdraw the listing");
+  // "Retirée" is also how a seller pauses a listing: this one cannot be put back on the market.
+  const withdrawn = await call(admin, "listings/" + car.id);
+  assert.equal(withdrawn.retireeParModeration, true);
+  const again = { vendeurId: 1, titre: withdrawn.titre, prix: withdrawn.prix, negociable: true, statut: "PUBLIEE", vehicule: withdrawn.vehicule };
+  await call(admin, "listings/" + car.id, "PUT", again, 409);
+  assert.equal((await call(admin, "listings/" + car.id)).statut, "RETIREE");
   await until(stock, (s) => s === undefined, "MS4 must deactivate the offer attached to the listing");
   await call(admin, "parts/offers", "POST", offered, 409);
   await report("FRAUDE", 409);
