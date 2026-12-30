@@ -27,7 +27,7 @@ public class TokenConfig {
             if (!(access instanceof Map<?, ?> claims) || !(claims.get("roles") instanceof Collection<?> roles)) {
                 return List.of();
             }
-            return roles.stream().filter(role -> "USER".equals(role) || "ADMIN".equals(role))
+            return roles.stream().filter(role -> "USER".equals(role) || "ADMIN".equals(role) || "PRO".equals(role))
                     .<org.springframework.security.core.GrantedAuthority>map(role -> new SimpleGrantedAuthority("ROLE_" + role)).toList();
         });
         return converter;

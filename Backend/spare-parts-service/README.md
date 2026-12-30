@@ -89,19 +89,31 @@ rien n'est écrit : elle ne reste jamais sans paiement.
    la transaction est annulée.
 2. Le client paie avec `POST /api/payments/{paiementId}/pay` (MS6). MS6 vérifie auprès de MS4 que
    la commande attend toujours son paiement, puis publie `PaymentCompleted`.
-3. MS4 consomme l'événement, verrouille les offres, retire le stock et passe la commande à `PAYEE`.
-   Un événement reçu deux fois ne retire rien de plus. Si le stock a été vendu entre-temps, la
-   commande est annulée et le paiement remboursé.
+3. MS4 consomme l'événement, verrouille les offres, les relit sous le verrou, retire le stock et
+   passe la commande à `PAYEE`. Un événement reçu deux fois ne retire rien de plus. Si le stock a
+   été vendu entre-temps, la commande est annulée et le paiement remboursé ; de même si la commande
+   a été annulée pendant le paiement.
 4. L'administrateur expédie (`PUT .../ship`) : MS4 publie `PartOrderShipped`, MS6 notifie l'acheteur.
 5. L'acheteur confirme la réception (`PUT .../deliver`).
 
 Quand la modération de MS6 retire une annonce (`ListingRemoved`), les offres liées à cette annonce
 quittent le catalogue et aucune nouvelle offre ne peut lui être liée.
 
+Un événement dont le traitement échoue (base ou MS6 injoignable quelques secondes) est réessayé
+quatre fois sur environ sept secondes, puis rangé dans sa file de lettres mortes
+(`ms4.payment-completed.dead`, `ms4.listing-removed.dead`).
+
+### Limites connues
+
+MS4 appelle MS6 à l'intérieur de sa transaction, sans transaction distribuée. Si MS6 ouvre le
+paiement mais que sa réponse se perd (délai dépassé), la commande n'est pas enregistrée et un
+paiement `PENDING` reste dans MS6 : il ne peut pas être payé, MS6 vérifiant la commande auprès de
+MS4. Les files de lettres mortes ne sont pas rejouées automatiquement.
+
 ## Sécurité
 
 Chaque requête porte un jeton du realm `autoworld`, émis pour le client `autoworld-client`.
-`/api/parts/**` et `/api/parts-orders/**` demandent le rôle `USER` ou `ADMIN`. Une offre est
+`/api/parts/**` et `/api/parts-orders/**` demandent le rôle `USER`, `PRO` ou `ADMIN`. Une offre est
 publiée pour son propre profil ; une commande n'est lue, annulée ou reçue que par son acheteur
 (revendication `profile_id` du jeton) ou par un administrateur. La liste de toutes les commandes et
 l'expédition demandent le rôle `ADMIN`.
@@ -116,9 +128,10 @@ le Config Server fixe `autoworld.messaging.publishers.*` à `autoworld`.
 .\mvnw.cmd test
 ```
 
-23 tests sur H2 : catalogue et commandes (`PartsServiceTest`), intégration à la plateforme avec un
+25 tests sur H2 : catalogue et commandes (`PartsServiceTest`), intégration à la plateforme avec un
 MS6 simulé — contrat MS3, pièce universelle, commande payée puis expédiée, annulation, dernière
-unité et remboursement, propriété des commandes, MS6 arrêté (`PlatformIntegrationTest`) —,
+unité et remboursement, stock relu sous le verrou, propriété des commandes, rôle `PRO`, MS6
+arrêté (`PlatformIntegrationTest`) —,
 indicateur de santé et chargement du contexte.
 
 Sur la plateforme démarrée, depuis la racine du dépôt :

@@ -68,6 +68,12 @@ public class PartsEvents {
                 || commande.statut() == StatutCommande.LIVREE)) {
             return;
         }
+        if (commande.statut() == StatutCommande.ANNULEE) {
+            // Payée au moment où elle était annulée : rien n'est livré, MS6 rembourse. Sans effet
+            // sur un paiement déjà remboursé par l'annulation.
+            payments.cloturer(event.paymentId());
+            return;
+        }
         if (commande.statut() != StatutCommande.EN_ATTENTE_PAIEMENT) {
             throw new IllegalStateException("La commande n’attend pas de paiement.");
         }
@@ -83,6 +89,9 @@ public class PartsEvents {
         if (verrouillees.size() != quantites.size()) {
             throw new IllegalStateException("Offre introuvable.");
         }
+        // Les lignes de la commande ont déjà chargé ces offres, avant le verrou, et Hibernate garde
+        // l'état de la première lecture : elles sont relues maintenant que personne ne peut les modifier.
+        verrouillees.forEach(entities::refresh);
         if (verrouillees.stream().anyMatch(offre -> !offre.active() || offre.stock() < quantites.get(offre.id()))) {
             throw new StockEpuise(event.orderId());
         }

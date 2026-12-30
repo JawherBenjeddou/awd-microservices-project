@@ -20,6 +20,9 @@ import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.request.RequestPostProcessor;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import com.autoworld.spareparts.domain.StatutCommande;
 import com.autoworld.spareparts.events.PartsEvents;
 import com.autoworld.spareparts.integration.PaymentClient;
@@ -35,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.security.test.web.servlet.request.SecurityMockMvcRequestPostProcessors.jwt;
@@ -64,6 +68,7 @@ class PlatformIntegrationTest {
     @Autowired OffrePieceRepository offres;
     @Autowired CommandePiecesRepository commandes;
     @Autowired PartsEvents events;
+    @Autowired PlatformTransactionManager transactions;
     @MockitoBean PaymentClient paiements;
 
     @BeforeEach
@@ -226,8 +231,10 @@ class PlatformIntegrationTest {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.statut").value("ANNULEE"));
         verify(paiements).rembourser(commande.get("paiementId").asLong());
         http.perform(put("/api/parts-orders/{id}/cancel", id).with(client())).andExpect(status().isConflict());
-        // Un paiement arrivé après l'annulation n'est pas appliqué.
-        assertThrows(IllegalStateException.class, () -> events.paymentCompleted(paye(commande)));
+        // Un paiement arrivé après l'annulation n'est pas appliqué : MS6 le rembourse.
+        events.paymentCompleted(paye(commande));
+        verify(paiements, times(2)).rembourser(commande.get("paiementId").asLong());
+        assertEquals(StatutCommande.ANNULEE, commandes.findById(id).orElseThrow().statut());
         assertEquals(3, offres.findById(offreId).orElseThrow().stock());
     }
 
@@ -245,6 +252,28 @@ class PlatformIntegrationTest {
         assertEquals(StatutCommande.ANNULEE, commandes.findById(seconde.get("id").asLong()).orElseThrow().statut());
         assertEquals(StatutCommande.PAYEE, commandes.findById(premiere.get("id").asLong()).orElseThrow().statut());
         verify(paiements).rembourser(seconde.get("paiementId").asLong());
+    }
+
+    /**
+     * Le paiement lit les offres de la commande avant de les verrouiller. Entre les deux, un autre
+     * paiement peut retirer du stock : l'offre est relue sous le verrou, pas reprise de la première lecture.
+     */
+    @Test
+    void lePaiementCompteLeStockLuSousLeVerrou() throws Exception {
+        long offreId = offre("VER-001", "Seat", "Leon", "10.00", 5);
+        JsonNode commande = commander(offreId, 2);
+        var paiement = new TransactionTemplate(transactions);
+        var autrePaiement = new TransactionTemplate(transactions);
+        autrePaiement.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        assertThrows(PartsEvents.StockEpuise.class, () -> paiement.executeWithoutResult(etat -> {
+            assertEquals(5, offres.findById(offreId).orElseThrow().stock());
+            autrePaiement.executeWithoutResult(autre -> offres.findById(offreId).orElseThrow().retirerStock(4));
+            events.paymentCompleted(paye(commande));
+        }));
+        assertEquals(1, offres.findById(offreId).orElseThrow().stock());
+        assertEquals(StatutCommande.EN_ATTENTE_PAIEMENT,
+                commandes.findById(commande.get("id").asLong()).orElseThrow().statut());
     }
 
     @Test
@@ -291,5 +320,17 @@ class PlatformIntegrationTest {
         assertTrue(TokenConfig.issuedForClient(
                 base.claim("azp", "autre").audience(List.of("autoworld-client")).build()));
         assertFalse(TokenConfig.issuedForClient(base.claim("azp", "autre").audience(List.of("account")).build()));
+    }
+
+    /** Un professionnel vérifié par MS5 (rôle PRO) établit des devis dans MS3, qui lit les pièces avec son jeton. */
+    @Test
+    void unProfessionnelLitLeCatalogue() throws Exception {
+        var jeton = Jwt.withTokenValue("t").header("alg", "RS256").subject("u")
+                .claim("realm_access", java.util.Map.of("roles", List.of("PRO", "offline_access"))).build();
+        assertEquals(List.of("ROLE_PRO"), new TokenConfig().roles().convert(jeton).getAuthorities().stream()
+                .map(GrantedAuthority::getAuthority).toList());
+        http.perform(get("/api/parts/compatible").with(profil(7, "PRO")).param("marque", "Seat"))
+                .andExpect(status().isOk());
+        http.perform(get("/api/parts-orders").with(profil(7, "PRO"))).andExpect(status().isForbidden());
     }
 }
