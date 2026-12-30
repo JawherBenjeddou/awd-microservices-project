@@ -1,17 +1,27 @@
 {
   "info": {
-    "name": "AutoWorld MS4 – OpenFeign via Gateway 8088",
+    "name": "AutoWorld MS4 – OpenFeign via la Gateway",
     "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
-    "description": "Tests du seul MS4 via API Gateway. MS1 et MS3 doivent être les fournisseurs AutoWorld réels. Exécuter les dossiers selon leur précondition."
+    "description": "Tests de MS4 à travers la Gateway de la plateforme (http://localhost:8080). Renseigner la variable token avec un jeton Keycloak du realm autoworld (compte user ou admin), et repairId avec une demande de réparation existante de MS3. Les valeurs par défaut visent les données de démonstration : la pièce 6 (FLT-002) convient à l'annonce 1 (BMW M3 2018), la pièce 4 non. Le dossier « Stock partagé » demande le profil demo de MS4 ; les dossiers « arrêté » demandent d'arrêter le fournisseur indiqué."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
   },
   "variable": [
     {
       "key": "baseUrl",
-      "value": "http://127.0.0.1:8088"
+      "value": "http://localhost:8080"
     },
     {
       "key": "pieceId",
-      "value": "1"
+      "value": "6"
     },
     {
       "key": "incompatiblePieceId",
@@ -32,6 +42,10 @@
     {
       "key": "missingRepairId",
       "value": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "key": "token",
+      "value": ""
     }
   ],
   "item": [
