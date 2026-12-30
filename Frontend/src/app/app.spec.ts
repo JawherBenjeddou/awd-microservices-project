@@ -1,6 +1,6 @@
 import { TestBed } from '@angular/core/testing';
 import { App } from './app';
-import { label, newCar, when } from './api';
+import { label, newCar, when, whenFree } from './api';
 import { PartsTab } from './parts-tab';
 import { Session } from './session';
 
@@ -115,6 +115,28 @@ describe('App', () => {
     expect(app.partStock).toBe(1);
     app.partId = 6;
     expect(app.partStock).toBe(18);
+    // The quote is sent with a whole quantity between one unit and the stock.
+    expect(app.badQuantity).toBe(false);
+    for (const quantity of [0, 19, 1.5, null as unknown as number]) {
+      app.partQuantity = quantity;
+      expect(app.badQuantity).toBe(true);
+    }
+    app.partId = 0;
+    expect(app.badQuantity).toBe(false);
+  });
+
+  it('applies the last choice made in a list once the request in progress has ended', async () => {
+    const owner = {shell: {session: {token: '', profile: 0, pro: false, admin: false}, busy: true, run: async () => {}},
+      waiting: undefined as ReturnType<typeof setTimeout> | undefined};
+    const applied: string[] = [];
+    whenFree(owner, () => applied.push('first'));
+    whenFree(owner, () => applied.push('second'));
+    expect(applied).toEqual([]);
+    owner.shell.busy = false;
+    await new Promise((resolve) => setTimeout(resolve, 250));
+    expect(applied).toEqual(['second']);
+    whenFree(owner, () => applied.push('third'));
+    expect(applied).toEqual(['second', 'third']);
   });
 
   it('keeps the session after a page reload while the token is valid', async () => {
@@ -160,6 +182,15 @@ describe('PartsTab', () => {
     expect(parts.incomplete).toBe(false);
     parts.search.marque = parts.search.modele = '';
     expect(parts.incomplete).toBe(true);
+  });
+
+  it('refuses a year MS4 would not accept', () => {
+    const parts = tab();
+    expect(parts.badYear).toBe(false);
+    for (const [year, bad] of [[2018, false], [1886, false], [18, true], [2101, true], [2018.5, true]] as const) {
+      parts.search.annee = year;
+      expect(parts.badYear).toBe(bad);
+    }
   });
 
   it('names the vehicles a part fits, universal parts included', () => {

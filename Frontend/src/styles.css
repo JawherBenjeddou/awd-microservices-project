@@ -1022,6 +1022,10 @@ nav button {
   padding: 10px 11px;
   white-space: nowrap;
 }
+/* The scrolling row clips what is drawn around its buttons: the focus ring is drawn inside. */
+nav button:focus-visible {
+  outline-offset: -2px;
+}
 .who,
 .bell,
 .account {

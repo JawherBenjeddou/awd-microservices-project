@@ -1,6 +1,6 @@
-import { ChangeDetectorRef, Component, inject, Input, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, Input, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { label, reasons, Report, request, Shell, stamp } from './api';
+import { label, reasons, Report, request, Shell, stamp, whenFree } from './api';
 
 // MS6 · Modération (Nader Ayedi): the administrator reads the reports users send about listings,
 // rejects them or removes the listing, and follows the figures of the shared service.
@@ -28,9 +28,11 @@ interface Stats {
   imports: [FormsModule],
   templateUrl: './moderation-tab.html',
 })
-export class ModerationTab implements OnInit {
+export class ModerationTab implements OnInit, OnDestroy {
   @Input({ required: true }) shell!: Shell;
   private changes = inject(ChangeDetectorRef);
+  /** Timer of whenFree: a reload waiting for the request in progress to end. */
+  waiting?: ReturnType<typeof setTimeout>;
   views = ['Signalements', 'Statistiques'];
   view = 'Signalements';
   label = label;
@@ -49,6 +51,9 @@ export class ModerationTab implements OnInit {
   ngOnInit() {
     // After the first render: the shell shows its progress bar while the reports load.
     queueMicrotask(() => this.open(this.view));
+  }
+  ngOnDestroy() {
+    clearTimeout(this.waiting);
   }
 
   /**
@@ -85,7 +90,7 @@ export class ModerationTab implements OnInit {
   }
   filter() {
     this.deciding = undefined;
-    this.run(() => this.load());
+    whenFree(this, () => this.run(() => this.load()));
   }
   decide(report: Report) {
     this.deciding = report;

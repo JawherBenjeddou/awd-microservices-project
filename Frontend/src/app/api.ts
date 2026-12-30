@@ -4,6 +4,8 @@ export interface Car {
   prix: number;
   vendeurId: number;
   statut: string;
+  /** Set by MS1 once the moderation has removed the listing: its seller can no longer edit it. */
+  retireeParModeration?: boolean | null;
   description: string;
   negociable: boolean;
   photos: { url: string }[];
@@ -226,6 +228,19 @@ export interface Shell {
   run(action: () => Promise<unknown>, success?: string | (() => string)): Promise<void>;
   /** Opens the page of a listing in "Marché", from another screen. */
   show?(listingId: number): void;
+}
+/**
+ * Reloads a list as soon as the shell is free. The shell ignores an action started while another
+ * one runs: a second choice made quickly in a select (arrow keys) would otherwise leave the list
+ * of the first choice under the value of the second. Only the last choice is applied.
+ */
+export function whenFree(
+  owner: { shell: Shell; waiting?: ReturnType<typeof setTimeout> },
+  reload: () => void,
+) {
+  clearTimeout(owner.waiting);
+  if (owner.shell.busy) owner.waiting = setTimeout(() => whenFree(owner, reload), 100);
+  else reload();
 }
 
 /** Failed call: the message is ready to display, the status lets a screen treat 404 as "nothing yet". */

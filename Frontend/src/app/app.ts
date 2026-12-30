@@ -101,6 +101,10 @@ export class App {
   compatible: CompatiblePart[] = [];
   partId = 0;
   partQuantity = 1;
+  /** Counts the notifications opened on the screen already shown: that screen is then loaded again. */
+  visit = 0;
+  /** View the "Pièces" screen opens on: the orders when a shipping notification leads there. */
+  partsView = 'Catalogue';
   opened = '';
   /** Notifications of MS6: the unread count is shown in the header, the list on demand. */
   unread = 0;
@@ -138,6 +142,13 @@ export class App {
     return this.services.find((x) => x.id === this.serviceId);
   }
   /** Stock of the part chosen for the quote: the quantity cannot exceed it. */
+  /** A quoted part needs a whole quantity between one unit and its stock. */
+  get badQuantity() {
+    const quantity = this.partQuantity;
+    return (
+      !!Number(this.partId) && !(Number.isInteger(quantity) && quantity >= 1 && quantity <= this.partStock)
+    );
+  }
   get partStock() {
     return this.compatible.find((p) => p.partId === Number(this.partId))?.stock ?? 1;
   }
@@ -272,7 +283,14 @@ export class App {
           () => undefined,
         );
     notice.lue = true;
-    read.then(() => tab && this.go(tab));
+    read.then(() => {
+      if (!tab || this.busy) return;
+      const again = tab === this.tab && standalone.includes(tab);
+      this.go(tab);
+      if (notice.type === 'PartOrderShipped') this.partsView = 'Mes commandes';
+      // A screen that loads itself is created again, to show what the notification announces.
+      if (again) this.visit++;
+    });
   }
   readAll() {
     this.run(async () => {
@@ -287,6 +305,9 @@ export class App {
     this.bell = false;
     if (tab !== this.tab) this.mine = false;
     this.tab = tab;
+    this.partsView = 'Catalogue';
+    // Also reached after a request (a notification that was just read), outside any click.
+    this.changes.markForCheck();
     sessionStorage.setItem(lastTab, tab);
     this.selected = undefined;
     this.editing = undefined;
@@ -322,8 +343,14 @@ export class App {
     this.offers = await this.api<Offer[]>('listings/' + id + '/offers');
     this.history = await this.api<History>('listings/' + id + '/historique-entretien');
     // Without MS6 the page still opens: only the state of a report already sent is unknown.
+    // An administrator receives every report: only their own counts here.
     const mine = await this.api<Report[]>('reports').catch(() => []);
-    this.reported = mine.find((r) => r.annonceId === id && r.statut === 'EN_ATTENTE');
+    this.reported = mine.find(
+      (r) =>
+        r.annonceId === id &&
+        r.statut === 'EN_ATTENTE' &&
+        String(r.auteurId) === String(this.session.profile),
+    );
   }
   /** Opens a listing from another screen (the moderation of MS6), whatever its status. */
   show(id: number) {

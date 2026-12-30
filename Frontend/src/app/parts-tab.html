@@ -28,9 +28,9 @@
     <label>Marque<input name="brand" maxlength="60" [(ngModel)]="search.marque" /></label>
     <label>Modèle<input name="model" maxlength="60" [(ngModel)]="search.modele" /></label>
     <label
-      >Année<input name="year" type="number" min="1950" max="2100" [(ngModel)]="search.annee"
+      >Année<input name="year" type="number" min="1886" max="2100" [(ngModel)]="search.annee"
     /></label>
-    <button class="primary" [disabled]="shell.busy || incomplete">Rechercher</button>
+    <button class="primary" [disabled]="shell.busy || incomplete || badYear">Rechercher</button>
   </form>
   <div class="row">
     <label
@@ -46,9 +46,11 @@
   <p>
     @if (incomplete) {
       Indiquez la marque et le modèle ensemble ; l’année les précise.
+    } @else if (badYear) {
+      L’année est un nombre entier entre 1886 et 2100.
     } @else {
       {{ shown.length }} pièce{{ shown.length > 1 ? 's' : '' }}
-      {{ search.marque && search.modele ? 'pour ' + search.marque + ' ' + search.modele + (search.annee ? ' ' + search.annee : '') : 'au catalogue' }}.
+      {{ found ? 'pour ' + found : 'au catalogue' }}.
     }
   </p>
   <div class="grid two">

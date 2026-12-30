@@ -246,7 +246,12 @@
               </p>
               <button class="primary" (click)="decision('sold')">Confirmer la vente</button>
             }
-            @if (
+            @if (car.retireeParModeration) {
+              <p class="note bad">
+                Annonce retirée par la modération : elle ne peut plus être modifiée ni remise en
+                ligne.
+              </p>
+            } @else if (
               car.statut === 'PUBLIEE' || car.statut === 'BROUILLON' || car.statut === 'RETIREE'
             ) {
               <button (click)="edit(car)">Modifier l’annonce</button>
@@ -483,7 +488,9 @@
                           devis porte sur la main-d’œuvre.
                         </p>
                       }
-                      <button (click)="update(b, 'quote')">Établir le devis</button>
+                      <button [disabled]="badQuantity" (click)="update(b, 'quote')">
+                        Établir le devis
+                      </button>
                     }
                     @if (r.status === 'QUOTED' && !session.pro) {
                       <div class="row">
@@ -540,9 +547,13 @@
         </div>
       </div>
     } @else if (tab === 'Location') {
-      <app-location-tab [shell]="this" />
+      @for (opened of [visit]; track opened) {
+        <app-location-tab [shell]="this" />
+      }
     } @else if (tab === 'Pièces') {
-      <app-parts-tab [shell]="this" />
+      @for (opened of [visit]; track opened) {
+        <app-parts-tab [shell]="this" [start]="partsView" />
+      }
     } @else if (tab === 'Profil') {
       <app-profile-tab [shell]="this" />
     } @else if (tab === 'Modération' && session.admin) {

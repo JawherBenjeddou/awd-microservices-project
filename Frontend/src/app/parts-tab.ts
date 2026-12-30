@@ -1,6 +1,6 @@
-import { ChangeDetectorRef, Component, inject, Input, OnInit } from '@angular/core';
+import { ChangeDetectorRef, Component, inject, Input, OnDestroy, OnInit } from '@angular/core';
 import { FormsModule } from '@angular/forms';
-import { ApiError, Car, request, Shell, stamp, when } from './api';
+import { ApiError, Car, request, Shell, stamp, when, whenFree } from './api';
 
 // MS4 · Pièces détachées (Aziz Barhoumi): a customer searches the catalogue by text or by vehicle,
 // orders, pays through MS6 and follows the delivery; a seller publishes an offer, alone or attached
@@ -97,9 +97,13 @@ const gone = ['VENDUE', 'RETIREE'];
   imports: [FormsModule],
   templateUrl: './parts-tab.html',
 })
-export class PartsTab implements OnInit {
+export class PartsTab implements OnInit, OnDestroy {
   @Input({ required: true }) shell!: Shell;
+  /** View shown first: "Mes commandes" when a shipping notification leads here. */
+  @Input() start = 'Catalogue';
   private changes = inject(ChangeDetectorRef);
+  /** Timer of whenFree: a reload waiting for the request in progress to end. */
+  waiting?: ReturnType<typeof setTimeout>;
   view = 'Catalogue';
   categories: Record<Category, string> = {
     ENTRETIEN: 'Entretien',
@@ -139,6 +143,8 @@ export class PartsTab implements OnInit {
   listings: Car[] = [];
   // Catalogue
   search = blankSearch();
+  /** Vehicle of the search that produced the list on screen, empty for the whole catalogue. */
+  found = '';
   /** Listing chosen in "Véhicule du marché": it fills the brand, the model and the year. */
   vehicle = 0;
   category: Category | '' = '';
@@ -175,7 +181,12 @@ export class PartsTab implements OnInit {
   /** MS4 wants the brand and the model together, and a year only with them. */
   get incomplete() {
     const { marque, modele, annee } = this.search;
-    return !marque.trim() !== !modele.trim() || (!!annee && !marque.trim());
+    return !marque.trim() !== !modele.trim() || (annee != null && !marque.trim());
+  }
+  /** MS4 refuses a year before the first automobile; the form stops at 2100. */
+  get badYear() {
+    const { annee } = this.search;
+    return annee != null && !(Number.isInteger(annee) && annee >= 1886 && annee <= 2100);
   }
   get total() {
     return this.basket.reduce((sum, line) => sum + line.offer.prix * line.quantity, 0);
@@ -195,7 +206,10 @@ export class PartsTab implements OnInit {
 
   ngOnInit() {
     // After the first render: the shell shows its progress bar while the catalogue loads.
-    queueMicrotask(() => this.open(this.view));
+    queueMicrotask(() => this.open(this.views.includes(this.start) ? this.start : this.view));
+  }
+  ngOnDestroy() {
+    clearTimeout(this.waiting);
   }
 
   /**
@@ -262,6 +276,9 @@ export class PartsTab implements OnInit {
     }
     const criteria = query.toString();
     this.parts = await this.api<Part[]>('parts/search' + (criteria ? '?' + criteria : ''));
+    this.found = query.has('marque')
+      ? [query.get('marque'), query.get('modele'), query.get('annee')].filter(Boolean).join(' ')
+      : '';
     if (this.chosen && !this.parts.some((p) => p.id === this.chosen!.id)) this.chosen = undefined;
   }
   find() {
@@ -278,7 +295,7 @@ export class PartsTab implements OnInit {
           annee: car.vehicule.annee,
         }
       : { ...this.search, marque: '', modele: '', annee: null };
-    this.find();
+    whenFree(this, () => this.find());
   }
   reset() {
     this.search = blankSearch();
@@ -403,8 +420,10 @@ export class PartsTab implements OnInit {
       this.category = '';
       this.view = 'Catalogue';
       await this.load();
+      this.check = undefined;
       this.chosen = await this.api<PartDetail>('parts/' + pieceId);
       for (const o of this.chosen.offres) this.quantities[o.id] ||= 1;
+      this.checked = this.market[0]?.id || 0;
     }, 'Offre publiée dans le catalogue.');
   }
 
@@ -417,7 +436,7 @@ export class PartsTab implements OnInit {
   }
   filter() {
     this.shipping = undefined;
-    this.run(() => this.loadAll());
+    whenFree(this, () => this.run(() => this.loadAll()));
   }
   prepare(order: Order) {
     this.shipping = order;
