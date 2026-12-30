@@ -2,14 +2,24 @@
   <div class="wrap bar">
     <a class="logo" href="/"><img src="mark.svg" alt="" />AutoWorld</a>
     @if (session.token) {
-      <nav>
+      <nav aria-label="Sections">
         @for (t of tabs; track t) {
-          <button [class.active]="tab === t" (click)="go(t)">{{ t }}</button>
+          <button
+            [class.active]="tab === t"
+            [attr.aria-current]="tab === t ? 'page' : null"
+            (click)="go(t)"
+          >
+            {{ t }}
+          </button>
         }
       </nav>
-      <button class="account" (click)="session.logout()" title="Déconnexion">
-        {{ session.name }} ↗
-      </button>
+      <div class="who">
+        <span
+          ><b>{{ session.name }}</b
+          ><small>{{ session.role }}</small></span
+        >
+        <button class="account" (click)="session.logout()">Déconnexion ↗</button>
+      </div>
     } @else {
       <span class="country">TUNISIE &nbsp; / &nbsp; FR</span>
     }
@@ -19,7 +29,7 @@
   <div class="progress"></div>
 }
 @if (error || notice) {
-  <button class="toast" role="status" [class.bad]="error" (click)="notice = ''; error = ''">
+  <button class="toast" role="status" [class.bad]="error" (click)="dismiss()">
     {{ error || notice }} &nbsp; ×
   </button>
 }
@@ -29,12 +39,17 @@
       <small>01 &nbsp; / &nbsp; AUTO WORLD TUNISIE</small>
       <h1>La route<br />vous appartient<span>.</span></h1>
       <p>
-        Trouvez votre prochaine voiture, échangez avec le vendeur et planifiez votre entretien au
-        même endroit.
+        Achetez, louez et entretenez votre voiture au même endroit, auprès de professionnels
+        vérifiés.
       </p>
       <button class="primary" [disabled]="busy" (click)="session.login()">
         Se connecter <b>↗</b>
       </button>
+      <ul class="pillars">
+        <li><b>Acheter</b>Annonces, offres et carnet d’entretien</li>
+        <li><b>Louer</b>Agences vérifiées, paiement et caution</li>
+        <li><b>Entretenir</b>Garages, devis et avis clients</li>
+      </ul>
     </div>
     <figure>
       <img src="porsche.jpg" alt="Porsche Panamera sur la route" />
@@ -45,8 +60,9 @@
   <main class="wrap">
     @if (editing; as car) {
       <button class="back" (click)="editing = undefined">← Retour</button>
-      <h1>{{ car.id ? 'Modifier' : 'Publier' }} une annonce</h1>
-      <form class="panel grid two" (ngSubmit)="save(car)">
+      <h1>{{ car.id ? 'Modifier' : 'Publier' }} une annonce<span>.</span></h1>
+      <!-- ngNativeValidate: the browser checks required fields, bounds and the photo URL before MS1 has to -->
+      <form class="panel grid two" ngNativeValidate (ngSubmit)="save(car)">
         <label>Titre<input name="title" required maxlength="150" [(ngModel)]="car.titre" /></label>
         <label
           >Prix en TND<input name="price" type="number" min="1" required [(ngModel)]="car.prix"
@@ -72,8 +88,8 @@
         /></label>
         <label
           >Carburant<select name="fuel" [(ngModel)]="car.vehicule.carburant">
-            @for (fuel of ['ESSENCE', 'DIESEL', 'HYBRIDE', 'ELECTRIQUE', 'GPL']; track fuel) {
-              <option>{{ fuel }}</option>
+            @for (fuel of fuels; track fuel) {
+              <option [value]="fuel">{{ label(fuel) }}</option>
             }
           </select></label
         >
@@ -88,9 +104,27 @@
             name="image"
             type="url"
             pattern="https://.+"
+            placeholder="https://…"
             [(ngModel)]="photo"
         /></label>
-        <label>Description<input name="desc" [(ngModel)]="car.description" /></label>
+        <label
+          >Visibilité<select name="status" [(ngModel)]="car.statut">
+            <option value="PUBLIEE">Publiée · visible sur le marché</option>
+            <option value="BROUILLON">Brouillon · visible par vous seul</option>
+            @if (car.id) {
+              <option value="RETIREE">Retirée de la vente</option>
+            }
+          </select></label
+        >
+        <label class="wide"
+          >Description<textarea
+            name="desc"
+            rows="3"
+            maxlength="2000"
+            placeholder="Ville, état général, entretien, essai…"
+            [(ngModel)]="car.description"
+          ></textarea>
+        </label>
         <label class="check"
           ><input name="nego" type="checkbox" [(ngModel)]="car.negociable" /> Prix négociable</label
         >
@@ -102,31 +136,89 @@
         <div>
           @for (pic of car.photos; track pic.url) {
             <img class="hero" [src]="pic.url" [alt]="car.titre" referrerpolicy="no-referrer" />
+          } @empty {
+            <div class="hero blank">{{ car.vehicule.marque }} {{ car.vehicule.modele }}</div>
           }
-          <h2>Carnet d’entretien</h2>
-          @if (history; as h) {
-            <p>{{ h.nombreInterventions }} intervention{{ h.nombreInterventions > 1 ? 's' : '' }} · {{ h.coutTotalEntretien }} TND</p>
-            <p>{{ h.recommandation }}</p>
-          }
-          <button (click)="carId = car.id; go('Atelier')">Prendre rendez-vous →</button>
+          <section class="panel stack">
+            <div class="heading">
+              <h2>Carnet d’entretien</h2>
+              @if (history && history.scoreFiabilite !== null) {
+                <span class="badge" [attr.data-status]="history.niveauFiabilite"
+                  >Fiabilité {{ history.scoreFiabilite }} / 100 ·
+                  {{ label(history.niveauFiabilite) }}</span
+                >
+              }
+            </div>
+            @if (history; as h) {
+              @if (h.scoreFiabilite !== null) {
+                <div class="meter" [attr.data-status]="h.niveauFiabilite">
+                  <i [style.width.%]="h.scoreFiabilite"></i>
+                </div>
+              }
+              <p>
+                {{ h.nombreInterventions }} intervention{{ h.nombreInterventions > 1 ? 's' : '' }} ·
+                {{ price.format(h.coutTotalEntretien) }} TND d’entretien
+              </p>
+              <p>{{ h.recommandation }}</p>
+              @for (i of h.interventions; track i.id) {
+                <div class="line fact">
+                  <span
+                    >{{ when(i.date?.slice(0, 10)) }} · {{ i.prestation || i.description }}</span
+                  >
+                  <b>{{ i.prix ? price.format(i.prix) + ' TND' : label(i.statut) }}</b>
+                </div>
+              }
+            } @else {
+              <p>Carnet indisponible pour le moment : l’atelier ne répond pas.</p>
+            }
+            @if (available(car)) {
+              <button (click)="bookFor(car)">Prendre rendez-vous →</button>
+            }
+          </section>
         </div>
         <div class="panel stack">
-          <small>{{ car.statut }} · {{ car.negociable ? 'PRIX NÉGOCIABLE' : 'PRIX FIXE' }}</small>
+          <div class="row tags">
+            <span class="badge" [attr.data-status]="car.statut">{{ label(car.statut) }}</span>
+            <small
+              >{{ car.negociable ? 'PRIX NÉGOCIABLE' : 'PRIX FIXE'
+              }}{{ owns(car) ? ' · VOTRE ANNONCE' : '' }}</small
+            >
+          </div>
           <h1>{{ car.titre }}</h1>
-          <strong>{{ price.format(car.prix) }} TND</strong>
-          <p>
-            {{ car.vehicule.annee }} · {{ price.format(car.vehicule.kilometrage) }} km ·
-            {{ car.vehicule.carburant }}
-          </p>
-          <p>{{ car.description }}</p>
-          @if (car.vendeurId === session.profile) {
+          <strong class="amount">{{ price.format(car.prix) }} TND</strong>
+          <dl class="facts">
+            <div>
+              <dt>Année</dt>
+              <dd>{{ car.vehicule.annee }}</dd>
+            </div>
+            <div>
+              <dt>Kilométrage</dt>
+              <dd>{{ price.format(car.vehicule.kilometrage) }} km</dd>
+            </div>
+            <div>
+              <dt>Carburant</dt>
+              <dd>{{ label(car.vehicule.carburant) }}</dd>
+            </div>
+          </dl>
+          @if (car.description) {
+            <p>{{ car.description }}</p>
+          }
+          @if (owns(car)) {
             @if (car.statut === 'RESERVEE') {
+              <p class="note">
+                Une offre est acceptée. Confirmez la vente une fois le véhicule remis.
+              </p>
               <button class="primary" (click)="decision('sold')">Confirmer la vente</button>
             }
-            @if (car.statut === 'PUBLIEE' || car.statut === 'BROUILLON') {
+            @if (
+              car.statut === 'PUBLIEE' || car.statut === 'BROUILLON' || car.statut === 'RETIREE'
+            ) {
               <button (click)="edit(car)">Modifier l’annonce</button>
             }
           } @else if (car.statut === 'PUBLIEE' || car.statut === 'RESERVEE') {
+            @if (car.statut === 'RESERVEE') {
+              <p class="note">Une offre a été acceptée : ce véhicule est réservé.</p>
+            }
             <label
               >Votre message<textarea
                 [(ngModel)]="text"
@@ -137,13 +229,25 @@
             <button (click)="buyer('contact')">Contacter le vendeur</button>
             @if (car.statut === 'PUBLIEE') {
               <div class="row">
-                <input aria-label="Montant proposé" type="number" [(ngModel)]="amount" /><button
-                  class="primary"
-                  (click)="buyer('offers')"
-                >
-                  Faire une offre
-                </button>
+                <input
+                  aria-label="Montant proposé"
+                  type="number"
+                  [min]="minOffer(car)"
+                  [max]="car.prix"
+                  [(ngModel)]="amount"
+                /><button class="primary" (click)="buyer('offers')">Faire une offre</button>
               </div>
+              <p class="hint">
+                {{
+                  car.negociable
+                    ? 'Offre acceptée entre ' +
+                      price.format(minOffer(car)) +
+                      ' et ' +
+                      price.format(car.prix) +
+                      ' TND, soit 70 % du prix au minimum.'
+                    : 'Prix fixe : l’offre doit être égale au prix affiché.'
+                }}
+              </p>
             }
             <label
               >Inspection avant achat<select [(ngModel)]="serviceId">
@@ -156,16 +260,34 @@
               Demander l’inspection
             </button>
           }
-          <h3>Offres ({{ offers.length }})</h3>
+          <h3>{{ owns(car) ? 'Offres reçues' : 'Mes offres' }} ({{ offers.length }})</h3>
           @for (o of offers; track o.id) {
-            <div class="line">
-              {{ price.format(o.montant) }} TND · {{ o.statut }}
-              <p>{{ o.message }}</p>
-              @if (o.statut === 'EN_ATTENTE' && car.vendeurId === session.profile) {
-                <button (click)="decision('offers/' + o.id + '/accepter')">Accepter</button>
-                <button (click)="decision('offers/' + o.id + '/refuser')">Refuser</button>
+            <div class="line offer">
+              <div class="heading">
+                <b>{{ price.format(o.montant) }} TND</b>
+                <span class="badge" [attr.data-status]="o.statut">{{ label(o.statut) }}</span>
+              </div>
+              <p>
+                {{ when(o.dateOffre?.slice(0, 10))
+                }}{{ o.message ? ' · « ' + o.message + ' »' : '' }}
+              </p>
+              @if (o.statut === 'EN_ATTENTE' && owns(car)) {
+                <div class="row">
+                  <button class="primary" (click)="decision('offers/' + o.id + '/accepter')">
+                    Accepter
+                  </button>
+                  <button (click)="decision('offers/' + o.id + '/refuser')">Refuser</button>
+                </div>
               }
             </div>
+          } @empty {
+            <p>
+              {{
+                owns(car)
+                  ? 'Aucune offre reçue pour le moment.'
+                  : 'Vous n’avez pas encore fait d’offre.'
+              }}
+            </p>
           }
         </div>
       </div>
@@ -177,7 +299,7 @@
           <h2>Prendre rendez-vous</h2>
           <label
             >Véhicule<select [(ngModel)]="carId">
-              @for (c of cars; track c.id) {
+              @for (c of bookable; track c.id) {
                 <option [ngValue]="c.id">{{ c.titre }}</option>
               }
             </select></label
@@ -194,7 +316,12 @@
               <b>{{ garage.name }} · {{ garage.city }}</b>
               <p>
                 {{ service?.estimatedDurationMinutes }} min ·
-                {{ rating?.count ? '★ ' + rating?.averageRating + ' / 5' : 'Pas encore d’avis' }}
+                @if (rating?.count) {
+                  <span class="stars">★</span> {{ note.format(rating!.averageRating) }} / 5 ·
+                  {{ rating!.count }} avis
+                } @else {
+                  Pas encore d’avis
+                }
               </p>
             </div>
           }
@@ -220,23 +347,48 @@
           >
             Réserver
           </button>
-          @for (review of reviews; track $index) {
-            <p>★ {{ review.rating }} · {{ review.comment }}</p>
+          @if (reviews.length) {
+            <div class="line reviews">
+              <h3>Avis clients</h3>
+              @for (review of reviews.slice(0, 4); track $index) {
+                <p>
+                  <span class="stars">{{ starsOf(review.rating) }}</span>
+                  {{ review.comment || 'Sans commentaire' }}
+                  <span class="hint">{{ stamp(review.createdAt) }}</span>
+                </p>
+              }
+              @if (reviews.length > 4) {
+                <p class="hint">et {{ reviews.length - 4 }} autres avis.</p>
+              }
+            </div>
           }
         </div>
         <div>
           <h2>Rendez-vous</h2>
           @for (b of bookings; track b.id) {
             <section class="panel stack">
-              <button class="entry" (click)="expand(b)">
-                <small>{{ b.scheduledAt.replace('T', ' ').slice(0, 16) }} · {{ b.status }}</small>
-                <h3>{{ b.vehicleBrand }} {{ b.vehicleModel }} · {{ b.garageServiceName }} ↗</h3>
+              <button class="entry" [attr.aria-expanded]="opened === b.id" (click)="expand(b)">
+                <span class="heading">
+                  <small>{{ when(b.scheduledAt) }}</small>
+                  <span class="badge" [attr.data-status]="b.status">{{ label(b.status) }}</span>
+                </span>
+                <h3>
+                  {{ b.vehicleBrand }} {{ b.vehicleModel }} · {{ b.garageServiceName }}
+                  <span class="chev">{{ opened === b.id ? '−' : '+' }}</span>
+                </h3>
               </button>
               @if (opened === b.id) {
                 <p>{{ b.notes }}</p>
                 @if (repair(b); as r) {
-                  <b>{{ r.status }} {{ r.quotedPrice ? ' · ' + r.quotedPrice + ' TND' : '' }}</b>
-                  <p>{{ r.garageComment }}</p>
+                  <div class="row">
+                    <span class="badge" [attr.data-status]="r.status">{{ label(r.status) }}</span>
+                    @if (r.quotedPrice) {
+                      <b>{{ price.format(r.quotedPrice) }} TND</b>
+                    }
+                  </div>
+                  @if (r.garageComment) {
+                    <p>{{ r.garageComment }}</p>
+                  }
                   @if (b.status === 'CONFIRMED') {
                     @if (session.pro && r.status === 'SUBMITTED') {
                       <label class="check"
@@ -254,7 +406,9 @@
                     @if (r.status === 'ACCEPTED' && session.pro) {
                       <button (click)="update(b, 'start')">Démarrer les travaux</button>
                     }
-                    <button (click)="update(b, 'cancel')">Annuler le rendez-vous</button>
+                    <button class="danger" (click)="update(b, 'cancel')">
+                      Annuler le rendez-vous
+                    </button>
                   }
                   @if (b.status === 'IN_PROGRESS' && session.pro) {
                     <label>Travaux réalisés<input [(ngModel)]="work" /></label
@@ -264,13 +418,23 @@
                     </button>
                   }
                   @if (b.status === 'COMPLETED' && !session.pro) {
-                    <label
-                      >Votre note<select [(ngModel)]="stars">
-                        @for (n of [5, 4, 3, 2, 1]; track n) {
-                          <option [ngValue]="n">{{ n }} / 5</option>
+                    <div class="line rate">
+                      <b>Votre note</b>
+                      <span class="row" role="radiogroup" aria-label="Votre note">
+                        @for (n of [1, 2, 3, 4, 5]; track n) {
+                          <button
+                            class="star"
+                            role="radio"
+                            [class.on]="n <= stars"
+                            [attr.aria-checked]="n === stars"
+                            [attr.aria-label]="n + ' sur 5'"
+                            (click)="stars = n"
+                          >
+                            ★
+                          </button>
                         }
-                      </select></label
-                    >
+                      </span>
+                    </div>
                     <input
                       aria-label="Avis"
                       placeholder="Votre avis"
@@ -297,9 +461,22 @@
       <div class="grid two">
         <div>
           @for (t of threads; track t.id) {
-            <button class="panel entry" (click)="open(t)">
+            <button class="panel entry" [class.active]="thread?.id === t.id" (click)="open(t)">
+              <span class="heading">
+                <small
+                  >{{ t.role === 'VENDEUR' ? 'VENTE' : 'ACHAT' }} ·
+                  {{ stamp(t.dernierMessageLe) }}</small
+                >
+                @if (closed(t)) {
+                  <span class="badge" [attr.data-status]="t.statut">{{
+                    t.statut === 'OUVERTE' ? 'Plus en vente' : label(t.statut)
+                  }}</span>
+                }
+              </span>
               <h3>{{ t.annonceTitre }}</h3>
-              <p>{{ t.dernierMessage?.contenu }}</p>
+              <p class="clamp">
+                {{ t.dernierMessage?.contenu || 'Aucun message pour le moment.' }}
+              </p>
             </button>
           } @empty {
             <p>Contactez un vendeur depuis une annonce pour commencer.</p>
@@ -307,33 +484,65 @@
         </div>
         @if (thread; as t) {
           <div class="panel stack">
-            <button (click)="open(t)">Actualiser ↻</button>
-            @for (m of messages; track m.id) {
-              <div class="bubble" [class.mine]="m.auteurId === session.profile">
-                <small>{{
-                  m.type === 'SYSTEME'
-                    ? 'AUTOWORLD'
-                    : m.auteurId === session.profile
-                      ? 'MOI'
-                      : 'CONTACT'
-                }}</small>
-                <p>{{ m.contenu }}</p>
+            <div class="heading">
+              <div>
+                <h2>{{ t.annonceTitre }}</h2>
+                @if (t.annonce; as a) {
+                  <p>{{ price.format(a.prix) }} TND · {{ label(a.statut) }}</p>
+                } @else if (t.annonceDisponible === 'NON') {
+                  <p>Annonce supprimée</p>
+                }
               </div>
-            }
-            @if (t.statut === 'OUVERTE') {
-              <div class="row">
+              <button (click)="open(t)">Actualiser ↻</button>
+            </div>
+            <div class="chat">
+              @for (m of messages; track m.id) {
+                <div
+                  class="bubble"
+                  [class.mine]="m.auteurId === session.profile"
+                  [class.system]="m.type === 'SYSTEME'"
+                >
+                  <small
+                    >{{
+                      m.type === 'SYSTEME'
+                        ? 'AUTOWORLD'
+                        : m.auteurId === session.profile
+                          ? 'MOI'
+                          : t.role === 'VENDEUR'
+                            ? 'ACHETEUR'
+                            : 'VENDEUR'
+                    }}
+                    · {{ stamp(m.envoyeLe) }}</small
+                  >
+                  <p>{{ m.contenu }}</p>
+                </div>
+              } @empty {
+                <p>Aucun message pour le moment.</p>
+              }
+            </div>
+            @if (!closed(t)) {
+              <form class="row" (ngSubmit)="send()">
                 <input
+                  name="message"
                   aria-label="Message"
+                  autocomplete="off"
+                  maxlength="2000"
                   [(ngModel)]="text"
                   placeholder="Écrire un message"
-                /><button class="primary" [disabled]="!text.trim()" (click)="send()">
-                  Envoyer
-                </button>
-              </div>
+                /><button class="primary" [disabled]="!text.trim()">Envoyer</button>
+              </form>
             } @else {
-              Conversation archivée
+              <p class="note">
+                {{
+                  t.statut === 'OUVERTE'
+                    ? 'Ce véhicule n’est plus en vente : la conversation est close.'
+                    : 'Conversation archivée : ce véhicule n’est plus en vente.'
+                }}
+              </p>
             }
           </div>
+        } @else if (threads.length) {
+          <div class="panel empty">Sélectionnez une conversation pour lire les messages.</div>
         }
       </div>
     } @else {
@@ -341,17 +550,28 @@
         <div>
           <small>VÉHICULES D’OCCASION &nbsp; / &nbsp; TN</small>
           <h1>
-            {{ comparison.length ? 'Comparatif' : tab === 'Favoris' ? 'Mes favoris' : 'Le marché'
+            {{
+              comparison.length
+                ? 'Comparatif'
+                : tab === 'Favoris'
+                  ? 'Mes favoris'
+                  : mine
+                    ? 'Mes annonces'
+                    : 'Le marché'
             }}<span>.</span>
           </h1>
         </div>
         @if (comparison.length) {
           <button (click)="comparison = []">← Retour</button>
-        } @else {
+        } @else if (tab === 'Marché') {
           <button class="primary" (click)="edit()">＋ &nbsp; Publier une annonce</button>
         }
       </div>
-      @if (!comparison.length) {
+      @if (comparison.length) {
+        <p class="hint legend">
+          En vert : le meilleur prix, l’année la plus récente et le plus faible kilométrage.
+        </p>
+      } @else {
         <div class="filter">
           <input
             aria-label="Rechercher"
@@ -371,10 +591,17 @@
           </select>
         </div>
         <div class="heading results">
-          <b>{{ filtered.length }} véhicule{{ filtered.length > 1 ? 's' : '' }}</b
-          ><button [disabled]="compared.length < 2" (click)="compare()">
-            Comparer ({{ compared.length }}/3)
-          </button>
+          <b>{{ filtered.length }} véhicule{{ filtered.length > 1 ? 's' : '' }}</b>
+          <span class="row">
+            @if (tab === 'Marché') {
+              <button [class.on]="mine" [attr.aria-pressed]="mine" (click)="mine = !mine">
+                Mes annonces
+              </button>
+            }
+            <button [disabled]="compared.length < 2" (click)="compare()">
+              Comparer ({{ compared.length }}/3)
+            </button>
+          </span>
         </div>
       }
       <div class="grid cards">
@@ -386,7 +613,7 @@
               } @else {
                 <span>{{ car.vehicule.marque }}</span>
               }
-              <small>{{ car.statut === 'PUBLIEE' ? 'DISPONIBLE' : car.statut }}</small>
+              <small [attr.data-status]="car.statut">{{ label(car.statut).toUpperCase() }}</small>
             </button>
             <button
               class="heart"
@@ -400,18 +627,41 @@
               <button class="entry" (click)="view(car)">
                 <h2>{{ car.titre }}</h2>
               </button>
-              <p>
-                {{ car.vehicule.annee }} &nbsp; · &nbsp;
-                {{ price.format(car.vehicule.kilometrage) }} km &nbsp; · &nbsp;
-                {{ car.vehicule.carburant.toLowerCase() }}
-              </p>
               @if (comparison.length) {
+                <dl class="facts compare">
+                  <div [class.best]="car.prix === best.prix">
+                    <dt>Prix</dt>
+                    <dd>{{ price.format(car.prix) }} TND</dd>
+                  </div>
+                  <div [class.best]="car.vehicule.annee === best.annee">
+                    <dt>Année</dt>
+                    <dd>{{ car.vehicule.annee }}</dd>
+                  </div>
+                  <div [class.best]="car.vehicule.kilometrage === best.km">
+                    <dt>Kilométrage</dt>
+                    <dd>{{ price.format(car.vehicule.kilometrage) }} km</dd>
+                  </div>
+                  <div>
+                    <dt>Carburant</dt>
+                    <dd>{{ label(car.vehicule.carburant) }}</dd>
+                  </div>
+                  <div>
+                    <dt>Négociation</dt>
+                    <dd>{{ car.negociable ? 'Prix négociable' : 'Prix fixe' }}</dd>
+                  </div>
+                </dl>
                 <p>{{ car.description }}</p>
-                <p>{{ car.negociable ? 'Négociable' : 'Prix fixe' }}</p>
-              }
-              <div class="heading line">
-                <strong>{{ price.format(car.prix) }} TND</strong>
-                @if (!comparison.length) {
+              } @else {
+                <p>
+                  {{ car.vehicule.annee }} &nbsp; · &nbsp;
+                  {{ price.format(car.vehicule.kilometrage) }} km &nbsp; · &nbsp;
+                  {{ label(car.vehicule.carburant) }}
+                  @if (owns(car) && !mine) {
+                    &nbsp; · &nbsp; <b>Votre annonce</b>
+                  }
+                </p>
+                <div class="heading line">
+                  <strong>{{ price.format(car.prix) }} TND</strong>
                   <label class="check"
                     ><input
                       type="checkbox"
@@ -420,17 +670,36 @@
                       (change)="toggle(car.id)"
                     />Comparer</label
                   >
-                }
-              </div>
+                </div>
+              }
             </div>
           </article>
         } @empty {
-          <p>Aucune annonce pour le moment.</p>
+          <div class="empty">
+            @if (busy) {
+              Chargement des annonces…
+            } @else if (search.trim() || budget) {
+              <b>Aucun véhicule ne correspond à votre recherche</b>
+              <button (click)="search = ''; budget = undefined">Effacer les filtres</button>
+            } @else if (tab === 'Favoris') {
+              <b>Aucun favori pour le moment</b>
+              <p>Touchez ♡ sur une annonce pour la retrouver ici.</p>
+              <button (click)="go('Marché')">Parcourir le marché</button>
+            } @else if (mine) {
+              <b>Vous n’avez pas encore d’annonce</b>
+              <button class="primary" (click)="edit()">Publier une annonce</button>
+            } @else {
+              <b>Aucune annonce pour le moment</b>
+            }
+          </div>
         }
       </div>
     }
   </main>
 }
 <footer class="wrap">
-  AUTOWORLD &nbsp; / &nbsp; TUNISIE <span>VENTE &nbsp; · &nbsp; ENTRETIEN</span>
+  AUTOWORLD &nbsp; / &nbsp; TUNISIE
+  <span
+    >VENTE &nbsp; · &nbsp; LOCATION &nbsp; · &nbsp; ENTRETIEN &nbsp; · &nbsp; PROFESSIONNELS</span
+  >
 </footer>

@@ -44,23 +44,114 @@ export interface Repair {
   garageComment: string;
   vehicleListingId: number;
 }
+/** Conversation of the inbox: MS6 adds the caller's role and the live state of the listing (MS1). */
 export interface Thread {
   id: number;
   annonceTitre: string;
   statut: string;
+  role?: 'VENDEUR' | 'ACHETEUR';
+  dernierMessageLe?: string;
   dernierMessage?: Message;
+  annonce?: { id: number; titre: string; prix: number; statut: string } | null;
+  /** NON: sold, withdrawn or deleted, MS6 refuses any new message. INCONNU: MS1 did not answer. */
+  annonceDisponible?: 'OUI' | 'NON' | 'INCONNU';
 }
 export interface Message {
   id: number;
   auteurId: number;
   contenu: string;
   type: string;
+  envoyeLe?: string;
 }
 export interface Offer {
   id: number;
   montant: number;
   statut: string;
   message: string;
+  dateOffre?: string;
+}
+/** Maintenance report MS1 builds from the repair requests of MS3. */
+export interface History {
+  nombreInterventions: number;
+  coutTotalEntretien: number;
+  /** 0 to 100, null when the garages of the network never saw the vehicle. */
+  scoreFiabilite: number | null;
+  niveauFiabilite: string;
+  recommandation: string;
+  interventions: {
+    id: string;
+    date?: string;
+    description?: string;
+    prestation?: string;
+    statut: string;
+    prix?: number | null;
+  }[];
+}
+
+/** French wording of the statuses and enum values the services return. */
+const labels: Record<string, string> = {
+  // MS1: listing, offer, fuel, reliability level
+  BROUILLON: 'Brouillon',
+  PUBLIEE: 'Disponible',
+  RESERVEE: 'Réservée',
+  VENDUE: 'Vendue',
+  RETIREE: 'Retirée',
+  EN_ATTENTE: 'En attente',
+  ACCEPTEE: 'Acceptée',
+  REFUSEE: 'Refusée',
+  EXPIREE: 'Expirée',
+  ESSENCE: 'Essence',
+  DIESEL: 'Diesel',
+  HYBRIDE: 'Hybride',
+  ELECTRIQUE: 'Électrique',
+  GPL: 'GPL',
+  EXCELLENT: 'Excellent',
+  BON: 'Bon',
+  A_SURVEILLER: 'À surveiller',
+  RISQUE: 'Risqué',
+  // MS3: appointment and repair request
+  REQUESTED: 'Demandé',
+  CONFIRMED: 'Confirmé',
+  IN_PROGRESS: 'En cours',
+  COMPLETED: 'Terminé',
+  CANCELLED: 'Annulé',
+  NO_SHOW: 'Absent',
+  SUBMITTED: 'Demande envoyée',
+  QUOTED: 'Devis proposé',
+  ACCEPTED: 'Devis accepté',
+  REJECTED: 'Devis refusé',
+  // MS6: conversation
+  OUVERTE: 'Ouverte',
+  ARCHIVEE: 'Archivée',
+};
+/** An unknown value is shown as it is: a new status of a service never breaks a screen. */
+export const label = (value?: string | null) => (value ? (labels[value] ?? value) : '');
+
+const dayFormat = new Intl.DateTimeFormat('fr-FR', {
+  weekday: 'short',
+  day: 'numeric',
+  month: 'short',
+  year: 'numeric',
+});
+const stampFormat = new Intl.DateTimeFormat('fr-FR', {
+  day: 'numeric',
+  month: 'short',
+  hour: '2-digit',
+  minute: '2-digit',
+});
+/**
+ * Date written without a zone ("2027-01-06T08:00:00" or "2027-01-06"), shown as it was written:
+ * "mer. 6 janv. 2027 · 08:00". Nothing is converted, so a slot keeps the hour the garage chose.
+ */
+export function when(value?: string | null) {
+  if (!value) return '';
+  const [year, month, day] = value.slice(0, 10).split('-').map(Number);
+  const time = value.slice(11, 16);
+  return dayFormat.format(new Date(year, month - 1, day)) + (time ? ' · ' + time : '');
+}
+/** Instant with its zone ("2026-12-30T20:12:07.000Z"), shown in the zone of the browser. */
+export function stamp(value?: string | null) {
+  return value ? stampFormat.format(new Date(value)) : '';
 }
 
 export function newCar(): Car {
@@ -102,8 +193,31 @@ export class ApiError extends Error {
   }
 }
 
-function failure(status: number, data: { message?: string; detail?: string } | null) {
+/** Listing and offer fields as MS1 names them in a validation error, worded for the form. */
+const fields: Record<string, string> = {
+  titre: 'titre',
+  prix: 'prix',
+  description: 'description',
+  montant: 'montant',
+  message: 'message',
+  'vehicule.marque': 'marque',
+  'vehicule.modele': 'modèle',
+  'vehicule.annee': 'année',
+  'vehicule.kilometrage': 'kilométrage',
+  'vehicule.immatriculation': 'immatriculation',
+};
+
+function failure(
+  status: number,
+  data: { message?: string; detail?: string; fieldErrors?: Record<string, string> } | null,
+) {
   if (status === 401) return new ApiError('Session expirée. Reconnectez-vous.', status);
+  const invalid = Object.keys(data?.fieldErrors ?? {});
+  if (invalid.length)
+    return new ApiError(
+      'Vérifiez : ' + invalid.map((field) => fields[field] ?? field).join(', ') + '.',
+      status,
+    );
   return new ApiError(
     data?.message ||
       data?.detail ||

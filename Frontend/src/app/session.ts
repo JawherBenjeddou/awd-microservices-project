@@ -2,6 +2,8 @@
 const issuer = '/realms/autoworld/protocol/openid-connect/';
 const client_id = 'autoworld-client';
 const redirect_uri = location.origin + '/';
+/** sessionStorage key: the tokens live as long as the browser tab, like the PKCE verifier. */
+const stored = 'aw-session';
 function encode(bytes: Uint8Array) {
   return btoa(String.fromCharCode(...bytes))
     .replaceAll('+', '-')
@@ -16,6 +18,11 @@ export class Session {
   pro = false;
   admin = false;
   private idToken = '';
+
+  /** Shown next to the name in the header. */
+  get role() {
+    return this.admin ? 'Administrateur' : this.pro ? 'Professionnel' : 'Particulier';
+  }
 
   async login() {
     const state = crypto.randomUUID();
@@ -40,7 +47,7 @@ export class Session {
   async init() {
     const params = new URLSearchParams(location.search);
     const code = params.get('code');
-    if (!code) return;
+    if (!code) return this.restore();
     history.replaceState({}, '', '/');
     const saved = JSON.parse(sessionStorage.getItem('pkce') || '{}');
     sessionStorage.removeItem('pkce');
@@ -58,23 +65,54 @@ export class Session {
     });
     if (!reply.ok) throw Error('Connexion impossible. Réessayez.');
     const tokens = await reply.json();
-    const payload = tokens.access_token.split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
+    if (!this.apply(tokens.access_token, tokens.id_token))
+      throw Error('Connexion impossible. Vérifiez l’heure de votre appareil.');
+    sessionStorage.setItem(
+      stored,
+      JSON.stringify({ access: tokens.access_token, id: tokens.id_token }),
+    );
+  }
+
+  /** Reloading the page keeps the user signed in while the access token is still valid. */
+  private restore() {
+    try {
+      const saved = JSON.parse(sessionStorage.getItem(stored) || 'null');
+      if (saved && !this.apply(saved.access, saved.id)) this.clear();
+    } catch {
+      this.clear();
+    }
+  }
+
+  /** Reads the identity from the access token. false: the token has expired, nothing is kept. */
+  private apply(access: string, id: string) {
+    const payload = access.split('.')[1].replaceAll('-', '+').replaceAll('_', '/');
     const claims = JSON.parse(atob(payload));
+    if (claims.exp * 1000 <= Date.now()) return false;
+    const profile = Number(claims.profile_id);
+    if (!profile) throw Error('Aucun profil AutoWorld associé.');
     this.name = claims.preferred_username;
-    this.profile = Number(claims.profile_id);
-    if (!this.profile) throw Error('Aucun profil AutoWorld associé.');
+    this.profile = profile;
     this.pro = claims.realm_access.roles.some((r: string) => ['ADMIN', 'PRO'].includes(r));
     this.admin = claims.realm_access.roles.includes('ADMIN');
-    this.idToken = tokens.id_token;
-    this.token = tokens.access_token;
+    this.idToken = id;
+    this.token = access;
+    return true;
+  }
+
+  /** Forgets the tokens: the welcome screen comes back (expired session, or before logout). */
+  clear() {
+    this.token = '';
+    sessionStorage.removeItem(stored);
   }
 
   logout() {
+    const id_token_hint = this.idToken;
+    this.clear();
     location.assign(
       issuer +
         'logout?' +
         new URLSearchParams({
-          id_token_hint: this.idToken,
+          id_token_hint,
           client_id,
           post_logout_redirect_uri: redirect_uri,
         }),

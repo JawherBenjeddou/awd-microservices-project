@@ -1,7 +1,22 @@
-import { ChangeDetectorRef, Component, inject } from '@angular/core';
+import { afterNextRender, ChangeDetectorRef, Component, inject, Injector } from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Session } from './session';
-import { Booking, Car, Message, newCar, Offer, Repair, request, Service, Thread } from './api';
+import {
+  ApiError,
+  Booking,
+  Car,
+  History,
+  label,
+  Message,
+  newCar,
+  Offer,
+  Repair,
+  request,
+  Service,
+  stamp,
+  Thread,
+  when,
+} from './api';
 import { LocationTab } from './location-tab';
 import { ProfileTab } from './profile-tab';
 
@@ -17,6 +32,10 @@ const tomorrow = () => {
 
 /** Screens kept in their own component: they load their data themselves. */
 const standalone = ['Location', 'Profil'];
+/** A listing in one of these statuses is gone: no offer, no booking, hidden from the market. */
+const gone = ['VENDUE', 'RETIREE'];
+/** sessionStorage key: a page reload comes back to the screen the user was on. */
+const lastTab = 'aw-tab';
 
 @Component({
   selector: 'app-root',
@@ -25,6 +44,8 @@ const standalone = ['Location', 'Profil'];
 })
 export class App {
   private changes = inject(ChangeDetectorRef);
+  private injector = inject(Injector);
+  private fade?: ReturnType<typeof setTimeout>;
   session = new Session();
   tab = 'Marché';
   tabs = ['Marché', 'Location', 'Atelier', 'Messages', 'Favoris', 'Profil'];
@@ -34,6 +55,8 @@ export class App {
   search = '';
   budget?: number;
   sort = '';
+  /** Marché: only the listings of the signed-in seller, whatever their status. */
+  mine = false;
   cars: Car[] = [];
   favoriteIds: number[] = [];
   compared: number[] = [];
@@ -44,13 +67,13 @@ export class App {
   offers: Offer[] = [];
   amount = 0;
   text = '';
-  history?: { nombreInterventions: number; coutTotalEntretien: number; recommandation: string };
+  history?: History;
   services: Service[] = [];
   bookings: Booking[] = [];
   repairs: Repair[] = [];
   garage?: { name: string; city: string };
   rating?: { count: number; averageRating: number };
-  reviews: { rating: number; comment: string }[] = [];
+  reviews: { rating: number; comment: string; createdAt?: string }[] = [];
   serviceId = '';
   carId = 0;
   day = tomorrow();
@@ -66,7 +89,12 @@ export class App {
   threads: Thread[] = [];
   thread?: Thread;
   messages: Message[] = [];
+  fuels = ['ESSENCE', 'DIESEL', 'HYBRIDE', 'ELECTRIQUE', 'GPL'];
   price = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 2 });
+  note = new Intl.NumberFormat('fr-FR', { maximumFractionDigits: 1 });
+  label = label;
+  when = when;
+  stamp = stamp;
   get service() {
     return this.services.find((x) => x.id === this.serviceId);
   }
@@ -74,7 +102,11 @@ export class App {
     const term = this.search.toLowerCase().trim();
     const rows = this.cars.filter(
       (c) =>
-        (this.tab === 'Favoris' ? this.favoriteIds.includes(c.id) : !['VENDUE','RETIREE'].includes(c.statut)) &&
+        (this.tab === 'Favoris'
+          ? this.favoriteIds.includes(c.id)
+          : this.mine
+            ? c.vendeurId === this.session.profile
+            : !gone.includes(c.statut)) &&
         [c.titre, c.vehicule.marque, c.vehicule.modele, c.description]
           .join(' ')
           .toLowerCase()
@@ -85,10 +117,42 @@ export class App {
       ? rows.sort((a, b) => (this.sort === 'asc' ? a.prix - b.prix : b.prix - a.prix))
       : rows;
   }
+  /** Workshop: a garage only takes a vehicle that is still on sale. */
+  get bookable() {
+    return this.cars.filter((c) => !gone.includes(c.statut));
+  }
+  /** Comparison: the lowest price, the lowest mileage and the most recent year are highlighted. */
+  get best() {
+    const of = (pick: (c: Car) => number, choose: (...n: number[]) => number) =>
+      choose(...this.comparison.map(pick));
+    return {
+      prix: of((c) => c.prix, Math.min),
+      km: of((c) => c.vehicule.kilometrage, Math.min),
+      annee: of((c) => c.vehicule.annee, Math.max),
+    };
+  }
+  owns(car: Car) {
+    return car.vendeurId === this.session.profile;
+  }
+  available(car: Car) {
+    return !gone.includes(car.statut);
+  }
+  /** MS1 accepts an offer from 70 % of a negotiable price, and only the price itself otherwise. */
+  minOffer(car: Car) {
+    return car.negociable ? Math.ceil(car.prix * 0.7) : car.prix;
+  }
+  starsOf(rating: number) {
+    const full = Math.max(0, Math.min(5, Math.round(rating)));
+    return '★'.repeat(full) + '☆'.repeat(5 - full);
+  }
   ngOnInit() {
     this.run(async () => {
       await this.session.init();
       if (this.session.token) await this.load();
+    }).then(() => {
+      const saved = sessionStorage.getItem(lastTab);
+      if (this.session.token && saved && saved !== this.tab && this.tabs.includes(saved))
+        this.go(saved);
     });
   }
   private api<T>(path: string, method = 'GET', body?: unknown) {
@@ -99,26 +163,38 @@ export class App {
     this.busy = true;
     this.error = '';
     this.notice = '';
+    clearTimeout(this.fade);
     try {
       await action();
       this.notice = typeof success === 'function' ? success() : success;
+      // A confirmation leaves by itself; an error stays until it is read and closed.
+      if (this.notice) this.fade = setTimeout(() => this.dismiss(), 5000);
     } catch (e) {
       this.error = e instanceof Error ? e.message : 'Erreur réseau';
+      // Expired token: back to the welcome screen, where the message invites to sign in again.
+      if (e instanceof ApiError && e.status === 401) this.session.clear();
     } finally {
       this.busy = false;
       this.changes.markForCheck();
     }
+  }
+  dismiss() {
+    this.notice = '';
+    this.error = '';
+    this.changes.markForCheck();
   }
   async load() {
     this.cars = await this.api<Car[]>('listings');
     this.favoriteIds = await this.api<number[]>('listings/favorites');
     this.services = (await this.api<Service[]>('garage-services')).filter((s) => s.active);
     this.serviceId ||= this.services[0]?.id;
-    this.carId ||= this.cars[0]?.id;
+    if (!this.bookable.some((c) => c.id === this.carId)) this.carId = this.bookable[0]?.id || 0;
   }
   go(tab: string) {
     if (this.busy) return;
+    if (tab !== this.tab) this.mine = false;
     this.tab = tab;
+    sessionStorage.setItem(lastTab, tab);
     this.selected = undefined;
     this.editing = undefined;
     this.comparison = [];
@@ -147,7 +223,7 @@ export class App {
       this.amount = car.prix;
       this.selected = await this.api<Car>('listings/' + car.id);
       this.offers = await this.api<Offer[]>('listings/' + car.id + '/offers');
-      this.history = await this.api('listings/' + car.id + '/historique-entretien');
+      this.history = await this.api<History>('listings/' + car.id + '/historique-entretien');
     });
   }
   favorite(id: number) {
@@ -168,25 +244,44 @@ export class App {
       this.comparison = await this.api('listings/compare', 'POST', this.compared);
     });
   }
+  /** No reply possible: MS6 archived the conversation, or its listing has left the market. */
+  closed(thread: Thread) {
+    return thread.statut !== 'OUVERTE' || thread.annonceDisponible === 'NON';
+  }
+  /** Workshop of a listed vehicle, from its page. */
+  bookFor(car: Car) {
+    this.carId = car.id;
+    this.go('Atelier');
+  }
   edit(car?: Car) {
     this.editing = car ? structuredClone(car) : newCar();
     this.photo = '';
     this.editing.vendeurId = this.session.profile;
   }
   save(car: Car) {
-    this.run(async () => {
-      const saved = await this.api<Car>(
-        car.id ? 'listings/' + car.id : 'listings',
-        car.id ? 'PUT' : 'POST',
-        car,
-      );
-      this.editing = saved;
-      if (this.photo)
-        await this.api('listings/' + saved.id + '/photos', 'POST', { url: this.photo });
-      await this.load();
-      this.editing = undefined;
-      this.selected = undefined;
-    }, 'Annonce enregistrée.');
+    let saved: Car | undefined;
+    this.run(
+      async () => {
+        saved = await this.api<Car>(
+          car.id ? 'listings/' + car.id : 'listings',
+          car.id ? 'PUT' : 'POST',
+          car,
+        );
+        this.editing = saved;
+        if (this.photo)
+          await this.api('listings/' + saved.id + '/photos', 'POST', { url: this.photo });
+        await this.load();
+        this.editing = undefined;
+        this.selected = undefined;
+        // A withdrawn listing has left the market: show it where its owner still finds it.
+        if (saved.statut === 'RETIREE') this.mine = true;
+      },
+      // MS1 keeps the listing of a professional as a draft until MS5 says the seller is verified.
+      () =>
+        car.statut === 'PUBLIEE' && saved?.statut === 'BROUILLON'
+          ? 'Annonce enregistrée en brouillon : votre profil professionnel doit d’abord être vérifié.'
+          : 'Annonce enregistrée.',
+    );
   }
   buyer(action: string) {
     const car = this.selected!;
@@ -207,6 +302,7 @@ export class App {
         if (action === 'contact') {
           this.threads = await this.api<Thread[]>(inbox);
           this.tab = 'Messages';
+          sessionStorage.setItem(lastTab, this.tab);
           this.selected = undefined;
           const thread = this.threads.find((t) => t.id === data.conversationId);
           if (thread) await this.read(thread);
@@ -214,7 +310,9 @@ export class App {
       },
       action === 'inspection'
         ? 'Inspection demandée. Le vendeur a été prévenu.'
-        : 'Envoi confirmé.',
+        : action === 'offers'
+          ? 'Offre envoyée au vendeur.'
+          : 'Envoi confirmé.',
     );
   }
   decision(path: string) {
@@ -226,15 +324,26 @@ export class App {
     }, 'Statut mis à jour.');
   }
   async read(thread: Thread) {
-    const result = await this.api<{ messages: Message[] }>(inbox + '/' + thread.id + '/messages');
-    this.thread = thread;
+    const result = await this.api<{ conversation?: { statut: string }; messages: Message[] }>(
+      inbox + '/' + thread.id + '/messages',
+    );
+    // MS6 archives the conversation as soon as the car is sold: the reply box follows.
+    this.thread = { ...thread, statut: result.conversation?.statut ?? thread.statut };
     this.messages = result.messages;
     this.text = '';
+    afterNextRender(
+      () => {
+        const chat = document.querySelector('.chat');
+        if (chat) chat.scrollTop = chat.scrollHeight;
+      },
+      { injector: this.injector },
+    );
   }
   open(thread: Thread) {
     this.run(() => this.read(thread));
   }
   send() {
+    if (!this.text.trim()) return;
     this.run(async () => {
       await this.api(inbox + '/' + this.thread!.id + '/messages', 'POST', { contenu: this.text });
       await this.read(this.thread!);
@@ -255,7 +364,7 @@ export class App {
       this.api<string[]>(
         'workshop/garages/' + id + '/slots?serviceId=' + this.serviceId + '&date=' + this.day,
       ),
-      this.api<{ rating: number; comment: string }[]>('reviews/garages/' + id),
+      this.api<{ rating: number; comment: string; createdAt?: string }[]>('reviews/garages/' + id),
     ]);
   }
   refreshSlots() {
@@ -270,7 +379,8 @@ export class App {
       const base = { garageId: this.service!.garageId, garageServiceId: this.serviceId };
       const confirmLowRating =
         this.rating && this.rating.count >= 3 && this.rating.averageRating < 3.5;
-      if (confirmLowRating && !confirm('Note inférieure à 3,5. Maintenir la réservation ?')) throw Error('Réservation annulée.');
+      if (confirmLowRating && !confirm('Note inférieure à 3,5. Maintenir la réservation ?'))
+        throw Error('Réservation annulée.');
       await this.api('appointments', 'POST', {
         ...base,
         scheduledAt: this.slot,
