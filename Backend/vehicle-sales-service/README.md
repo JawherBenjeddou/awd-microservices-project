@@ -217,6 +217,9 @@ Also: `GET /api/listings/{id}/offres` (offers, newest first) and
   pending offer per listing: a new one turns the previous one `EXPIREE`.
 - **7. Sale.** Only a `RESERVEE` listing (an accepted offer) can be sold; it becomes `VENDUE` at
   the accepted price. `RESERVEE` and `VENDUE` cannot be set through `POST` or `PUT`.
+- **Moderation.** When the moderation of MS6 removes a listing, MS1 sets it `RETIREE`, refuses its
+  open offers and marks it `retireeParModeration`. `RETIREE` alone is a pause its seller ends with
+  a `PUT`; a marked listing answers 409 to any `PUT`. Its seller can still delete it.
 
 Errors: 409 when a business rule refuses the operation, 503 (with a `service` field) when MS3 or
 MS6 does not answer.
@@ -239,6 +242,11 @@ published while MS6 is stopped waits in its queue.
 | `vente.annonce.vendue` | `messagerie.annonce-vendue` | `annonceId`, `vendeurId`, `acheteurId`, `prixVente`, `dateVente` |
 
 Every event carries an `evenementId` (UUID); MS6 uses it to ignore an event delivered twice.
+
+MS1 also consumes one event: `ListingRemoved` (exchange `autoworld.events`, queue
+`vente.annonce-retiree`), published by the moderation of MS6 (`messaging/ModerationListener`).
+The two instances share the queue and lock the listing, so the event is applied once. A failure is
+tried five times over about fifteen seconds; a message that cannot be read is dropped at once.
 
 ### Ids between services
 

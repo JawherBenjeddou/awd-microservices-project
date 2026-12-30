@@ -81,6 +81,14 @@ public class AnnonceVente {
 	@Column(nullable = false, length = 20)
 	private StatutAnnonce statut;
 
+	/**
+	 * True once the moderation of MS6 has removed the listing ("ListingRemoved"). Its seller can
+	 * still delete it, not edit it or put it back on the market. Null on a listing never moderated.
+	 */
+	@Schema(description = "true once the moderation has removed the listing", accessMode = Schema.AccessMode.READ_ONLY)
+	@JsonProperty(access = JsonProperty.Access.READ_ONLY)
+	private Boolean retireeParModeration;
+
 	/** Set by the server when the listing is created. */
 	@JsonProperty(access = JsonProperty.Access.READ_ONLY)
 	@Column(nullable = false, updatable = false)

@@ -54,6 +54,7 @@ class ModerationListenerTest {
 				{"eventId":"report-3","version":1,"listingId":7,"vendeurId":1,"titre":"BMW","motif":"FRAUDE"}"""));
 
 		assertEquals(StatutAnnonce.RETIREE, annonce.getStatut());
+		assertEquals(Boolean.TRUE, annonce.getRetireeParModeration());
 		assertEquals(StatutOffre.REFUSEE, enAttente.getStatut());
 		assertEquals(StatutOffre.REFUSEE, acceptee.getStatut());
 	}
@@ -69,9 +70,22 @@ class ModerationListenerTest {
 		verify(offres, never()).findByAnnonce_IdAndStatut(anyLong(), any());
 	}
 
+	/** RETIREE alone is a pause the seller can end: the listing must carry the mark of the moderation. */
+	@Test
+	void marksAListingItsSellerHadAlreadyPaused() {
+		AnnonceVente enPause = AnnonceVente.builder().id(10L).statut(StatutAnnonce.RETIREE).build();
+		when(annonces.lockById(10L)).thenReturn(Optional.of(enPause));
+
+		listener.annonceRetiree(message("{\"eventId\":\"report-8\",\"listingId\":10}"));
+
+		assertEquals(StatutAnnonce.RETIREE, enPause.getStatut());
+		assertEquals(Boolean.TRUE, enPause.getRetireeParModeration());
+	}
+
 	@Test
 	void ignoresAnUnknownListingAndARepeatedEvent() {
-		AnnonceVente retiree = AnnonceVente.builder().id(9L).statut(StatutAnnonce.RETIREE).build();
+		AnnonceVente retiree = AnnonceVente.builder().id(9L).statut(StatutAnnonce.RETIREE)
+				.retireeParModeration(true).build();
 		when(annonces.lockById(9L)).thenReturn(Optional.of(retiree));
 		when(annonces.lockById(404L)).thenReturn(Optional.empty());
 

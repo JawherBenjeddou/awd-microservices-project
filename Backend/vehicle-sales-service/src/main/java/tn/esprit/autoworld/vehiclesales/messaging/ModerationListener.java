@@ -53,12 +53,14 @@ public class ModerationListener {
 		}
 		AnnonceVente annonce = annonceRepository.lockById(evenement.listingId()).orElse(null);
 		if (annonce == null || annonce.getStatut() == StatutAnnonce.VENDUE
-				|| annonce.getStatut() == StatutAnnonce.RETIREE) {
-			log.info("[RabbitMQ] ListingRemoved {} ignore : annonce {} absente, vendue ou deja retiree",
+				|| Boolean.TRUE.equals(annonce.getRetireeParModeration())) {
+			log.info("[RabbitMQ] ListingRemoved {} ignore : annonce {} absente, vendue ou deja retiree par la moderation",
 					evenement.eventId(), evenement.listingId());
 			return;
 		}
+		// Also marked when its seller had already paused it: only this mark keeps it off the market.
 		annonce.setStatut(StatutAnnonce.RETIREE);
+		annonce.setRetireeParModeration(true);
 		int refusees = 0;
 		for (StatutOffre ouvert : List.of(StatutOffre.EN_ATTENTE, StatutOffre.ACCEPTEE)) {
 			for (var offre : offreRepository.findByAnnonce_IdAndStatut(annonce.getId(), ouvert)) {
