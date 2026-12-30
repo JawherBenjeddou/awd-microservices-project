@@ -1,3 +1,5 @@
+> **Version intégrée sur master** — Suivre le [guide Docker Compose](../../README.md) pour la démonstration. Les notes d’atelier ci-dessous décrivent les étapes historiques du service. La Gateway commune écoute sur 8080 et Angular sur 4200. Les requêtes métier exigent un JWT Keycloak.
+
 # interaction-service — MS6 (shared)
 
 Shared AutoWorld service for messaging, payments, reviews, notifications and moderation.

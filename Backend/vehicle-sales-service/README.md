@@ -1,3 +1,5 @@
+> **Version intégrée sur master** — Suivre le [guide Docker Compose](../../README.md) pour la démonstration. Les notes d’atelier ci-dessous décrivent les étapes historiques du service. La Gateway commune écoute sur 8080 et Angular sur 4200. Les requêtes métier exigent un JWT Keycloak.
+
 # vehicle-sales-service — MS1 Vente de véhicules
 
 | Item            | Value                                                        |
@@ -119,6 +121,18 @@ classDiagram
 
 Base URL: `http://localhost:8081`. Swagger UI, to try the endpoints from the browser:
 http://localhost:8081/swagger-ui.html
+
+In the integrated platform the same documentation is read through the Gateway, at
+http://localhost:8080/swagger-ui.html (definition **MS1 - Vente de vehicules**). Every route needs
+a Keycloak token: click **Authorize** and paste an access token, for example the one of `user`:
+
+```bash
+curl -s -X POST http://localhost:8080/realms/autoworld/protocol/openid-connect/token \
+  -d grant_type=password -d client_id=autoworld-client -d username=user -d password=password
+```
+
+Copy the value of `access_token`. **Try it out** then calls the Gateway, which forwards to one of
+the two instances of MS1.
 
 | Method | Path | What it does | Status codes |
 |--------|------|--------------|--------------|

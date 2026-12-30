@@ -14,7 +14,8 @@ import tn.esprit.autoworld.vehiclesales.client.dto.ProfileDto;
 @FeignClient(name = "profiles-professionals-service")
 public interface ProfileClient {
 
-    @GetMapping("/api/pros/{id}/verified")
+    /** id = profile id of the seller. true when this user owns a professional profile verified by an admin. */
+    @GetMapping("/api/profiles/{id}/pro-verified")
     boolean verified(@PathVariable("id") Long id);
 
 	/** Exact path of the MS5 controller. 404 there becomes FeignException.NotFound here. */

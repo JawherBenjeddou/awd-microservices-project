@@ -17,15 +17,17 @@ public class IdentityFilter implements GlobalFilter {
     @Override
     public Mono<Void> filter(ServerWebExchange exchange, GatewayFilterChain chain) {
         var request = exchange.getRequest();
+        String path = request.getPath().value();
         // Only MS1 may create conversations and post system messages.
-        if (request.getMethod() == HttpMethod.POST && request.getPath().value()
-                .matches("/api/interactions/messagerie/conversations/?")) {
+        // Only MS2 may open or refund a payment: a browser pays with POST /api/payments/{id}/pay.
+        if (request.getMethod() == HttpMethod.POST && (path.matches("/api/interactions/messagerie/conversations/?")
+                || path.matches("/api/payments/?") || path.matches("/api/payments/[^/]+/refund/?"))) {
             exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
             return exchange.getResponse().setComplete();
         }
         exchange.getResponse().beforeCommit(() -> {
             URI target = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR);
-            if (target != null && request.getPath().value().startsWith("/api/")) {
+            if (target != null && path.startsWith("/api/")) {
                 exchange.getResponse().getHeaders().set("X-Instance-Port", String.valueOf(target.getPort()));
             }
             return Mono.empty();
@@ -34,9 +36,16 @@ public class IdentityFilter implements GlobalFilter {
             .map(auth -> auth.getToken().getClaimAsString("profile_id") == null ? ""
                     : auth.getToken().getClaimAsString("profile_id"))
             .defaultIfEmpty("")
-            .flatMap(id -> chain.filter(exchange.mutate().request(request.mutate().headers(headers -> {
-                headers.remove("X-Profile-Id");
-                if (!id.isBlank()) headers.set("X-Profile-Id", id);
-            }).build()).build()));
+            .flatMap(id -> {
+                // MS6 trusts X-Profile-Id to find the owner of a payment: no profile, no payments.
+                if (id.isBlank() && path.startsWith("/api/payments")) {
+                    exchange.getResponse().setStatusCode(HttpStatus.FORBIDDEN);
+                    return exchange.getResponse().setComplete();
+                }
+                return chain.filter(exchange.mutate().request(request.mutate().headers(headers -> {
+                    headers.remove("X-Profile-Id");
+                    if (!id.isBlank()) headers.set("X-Profile-Id", id);
+                }).build()).build());
+            });
     }
 }
