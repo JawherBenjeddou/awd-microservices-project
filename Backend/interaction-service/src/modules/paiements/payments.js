@@ -3,16 +3,24 @@ const { randomUUID } = require('crypto');
 const { DataTypes } = require('sequelize');
 const { sequelize } = require('../../config/db');
 const { publish } = require('../../config/rabbitmq');
+const { resolveServiceUrl } = require('../../services/serviceDiscovery');
 
 // Paiements module (owner: Jihen Bjaoui). MS2 (vehicle-rental-service) opens one payment per
 // booking with OpenFeign; the customer pays it from the web client; MS2 learns it through the
 // RabbitMQ event "payment.completed". The payment is simulated: no bank is called.
+// MS4 (spare-parts-service) pays its parts orders the same way: objet = PIECES, and the event is
+// "PaymentCompleted", the contract its consumer reads.
 const EXCHANGE = 'autoworld.events';
+const MS4 = 'SPARE-PARTS-SERVICE';
 
 const Payment = sequelize.define('Payment', {
   id: { type: DataTypes.INTEGER, autoIncrement: true, primaryKey: true },
+  // What is paid: a booking of MS2 (LOCATION) or a parts order of MS4 (PIECES).
+  objet: { type: DataTypes.ENUM('LOCATION', 'PIECES'), allowNull: false, defaultValue: 'LOCATION' },
   // Booking of MS2. Not unique: a new payment is opened if an older one is already closed.
-  reservationId: { type: DataTypes.BIGINT, allowNull: false },
+  reservationId: { type: DataTypes.BIGINT, allowNull: true },
+  // Parts order of MS4, when objet = PIECES.
+  commandeId: { type: DataTypes.BIGINT, allowNull: true },
   // Profile id (MS5) of the customer, as MS2 stores it on the booking.
   clientId: { type: DataTypes.STRING(64), allowNull: false },
   montantLocation: { type: DataTypes.DECIMAL(12, 2), allowNull: false },
@@ -27,6 +35,21 @@ const Payment = sequelize.define('Payment', {
   payeLe: { type: DataTypes.DATE, allowNull: true },
 }, { tableName: 'paiements_payment', indexes: [{ fields: ['clientId'] }, { fields: ['reservationId'] }] });
 
+// sequelize.sync() creates a missing table but never alters one: a database created before parts
+// orders could be paid receives its two columns here. Called once at startup, after sync().
+async function preparerTable() {
+  const table = sequelize.getQueryInterface();
+  const colonnes = await table.describeTable(Payment.tableName);
+  if (!colonnes.objet) {
+    await table.addColumn(Payment.tableName, 'objet',
+      { type: DataTypes.ENUM('LOCATION', 'PIECES'), allowNull: false, defaultValue: 'LOCATION' });
+  }
+  if (!colonnes.commandeId) {
+    await table.addColumn(Payment.tableName, 'commandeId', { type: DataTypes.BIGINT, allowNull: true });
+    await table.changeColumn(Payment.tableName, 'reservationId', { type: DataTypes.BIGINT, allowNull: true });
+  }
+}
+
 function erreur(status, message) {
   return Object.assign(new Error(message), { status });
 }
@@ -36,7 +59,9 @@ function vue(p) {
   const caution = Number(p.caution);
   return {
     paiementId: p.id,
-    reservationId: Number(p.reservationId),
+    objet: p.objet,
+    reservationId: p.reservationId == null ? null : Number(p.reservationId),
+    commandeId: p.commandeId == null ? null : Number(p.commandeId),
     clientId: p.clientId,
     montantLocation,
     caution,
@@ -64,10 +89,48 @@ function exigerProprietaire(req, payment) {
   if (!profil || profil !== payment.clientId) throw erreur(403, 'Ce paiement appartient à un autre client');
 }
 
+// MS6 -> MS4, with the token of the customer: the order must still wait for its payment.
+async function verifierCommande(payment, authorization) {
+  const indisponible = () => erreur(503, 'Le service des pièces est indisponible : paiement non débité, réessayez');
+  let order;
+  try {
+    const url = resolveServiceUrl(MS4, process.env.PARTS_URL);
+    order = await fetch(`${url}/api/parts-orders/${payment.commandeId}`, {
+      headers: { Authorization: authorization || '' }, signal: AbortSignal.timeout(4000),
+    });
+  } catch {
+    throw indisponible();
+  }
+  if (order.status >= 500) throw indisponible();
+  const statutCommande = order.ok ? (await order.json()).statut : null;
+  if (statutCommande !== 'EN_ATTENTE_PAIEMENT') {
+    if (statutCommande === 'ANNULEE') await payment.update({ statut: 'CANCELLED' });
+    throw erreur(409, "Cette commande n'attend plus de paiement");
+  }
+}
+
+// MS4 -> MS6 (OpenFeign): opens the payment of a parts order. Body: {commandeId, clientId, montant}.
+async function ouvrirPourCommande(body, res) {
+  const { commandeId, clientId, description = null } = body;
+  const montant = Number(body.montant);
+  if (!Number.isInteger(commandeId) || commandeId < 1 || clientId == null || String(clientId).trim() === ''
+      || !Number.isFinite(montant) || montant <= 0) {
+    throw erreur(400, 'commandeId, clientId et montant (> 0) sont obligatoires');
+  }
+  // Same rule as for a booking: a repeated call returns the payment that is still waiting.
+  const client = String(clientId).trim();
+  const ouvert = await Payment.findOne({ where: { objet: 'PIECES', commandeId, clientId: client, statut: 'PENDING' } });
+  const payment = ouvert || await Payment.create({ objet: 'PIECES', commandeId, clientId: client,
+    montantLocation: montant, caution: 0, description: description == null ? null : String(description).slice(0, 255) });
+  res.status(ouvert ? 200 : 201).json({ paiementId: payment.id, statut: payment.statut });
+}
+
 const router = Router();
 
 // MS2 -> MS6 (OpenFeign): opens the payment of a booking. Body: PaymentRequest of MS2.
+// MS4 -> MS6 (OpenFeign): a body with "commandeId" opens the payment of a parts order.
 router.post('/', async (req, res) => {
+  if (req.body && req.body.commandeId !== undefined) return ouvrirPourCommande(req.body, res);
   const { reservationId, clientId, montantLocation, caution = 0, description = null } = req.body || {};
   const montant = Number(montantLocation);
   const depot = Number(caution);
@@ -105,37 +168,49 @@ router.post('/:id/pay', async (req, res) => {
   const payment = await trouver(req.params.id);
   exigerProprietaire(req, payment);
   if (payment.statut === 'REFUNDED' || payment.statut === 'CANCELLED') {
-    throw erreur(409, 'Ce paiement est clos : la réservation a été annulée');
+    throw erreur(409, payment.objet === 'PIECES'
+      ? 'Ce paiement est clos : la commande a été annulée'
+      : 'Ce paiement est clos : la réservation a été annulée');
   }
   if (payment.statut === 'PENDING') {
     const methode = (req.body && req.body.methode) || 'CARTE';
     if (!['CARTE', 'E_DINAR', 'VIREMENT'].includes(methode)) {
       throw erreur(400, 'methode : CARTE, E_DINAR ou VIREMENT');
     }
-    let booking;
-    try {
-      const url = process.env.RENTAL_URL || 'http://localhost:8082';
-      booking = await fetch(`${url}/api/bookings/${payment.reservationId}`, {
-        headers: { Authorization: req.get('Authorization') || '' }, signal: AbortSignal.timeout(4000),
-      });
-    } catch {
-      throw erreur(503, 'Le service de location est indisponible : paiement non débité, réessayez');
-    }
-    if (booking.status >= 500) {
-      throw erreur(503, 'Le service de location est indisponible : paiement non débité, réessayez');
-    }
-    const statutReservation = booking.ok ? (await booking.json()).statut : null;
-    if (statutReservation !== 'EN_ATTENTE_PAIEMENT') {
-      if (statutReservation === 'ANNULEE') await payment.update({ statut: 'CANCELLED' });
-      throw erreur(409, "Cette réservation n'attend plus de paiement");
+    if (payment.objet === 'PIECES') {
+      await verifierCommande(payment, req.get('Authorization'));
+    } else {
+      let booking;
+      try {
+        const url = process.env.RENTAL_URL || 'http://localhost:8082';
+        booking = await fetch(`${url}/api/bookings/${payment.reservationId}`, {
+          headers: { Authorization: req.get('Authorization') || '' }, signal: AbortSignal.timeout(4000),
+        });
+      } catch {
+        throw erreur(503, 'Le service de location est indisponible : paiement non débité, réessayez');
+      }
+      if (booking.status >= 500) {
+        throw erreur(503, 'Le service de location est indisponible : paiement non débité, réessayez');
+      }
+      const statutReservation = booking.ok ? (await booking.json()).statut : null;
+      if (statutReservation !== 'EN_ATTENTE_PAIEMENT') {
+        if (statutReservation === 'ANNULEE') await payment.update({ statut: 'CANCELLED' });
+        throw erreur(409, "Cette réservation n'attend plus de paiement");
+      }
     }
     await payment.update({ statut: 'COMPLETED', cautionStatut: Number(payment.caution) > 0 ? 'BLOQUEE' : 'NON_BLOQUEE',
       methode, reference: `PAY-${randomUUID().slice(0, 8).toUpperCase()}`, payeLe: new Date() });
   }
   // Also sent again when an already paid payment is paid twice: MS2 ignores the duplicate, and a
   // confirmation lost while RabbitMQ was down is recovered this way.
-  const publie = await publish(EXCHANGE, 'payment.completed',
-    { reservationId: Number(payment.reservationId), paiementId: payment.id, occurredAt: new Date().toISOString() });
+  // A parts order: MS4 reads {eventId, version, orderId, paymentId, amount} and wants to know who paid.
+  const publie = payment.objet === 'PIECES'
+    ? await publish(EXCHANGE, 'PaymentCompleted',
+      { eventId: `payment-${payment.id}`, version: 1, orderId: Number(payment.commandeId), paymentId: payment.id,
+        amount: Number(payment.montantLocation), occurredAt: new Date().toISOString() },
+      { 'x-actor-sub': req.get('X-User-Id') || `profil-${payment.clientId}` })
+    : await publish(EXCHANGE, 'payment.completed',
+      { reservationId: Number(payment.reservationId), paiementId: payment.id, occurredAt: new Date().toISOString() });
   res.json({ ...vue(payment), confirmationEnvoyee: publie });
 });
 
@@ -200,4 +275,4 @@ async function setupPaiementsConsumers(channel) {
   console.log(`[paiements] ecoute de la queue ${queue} (${EXCHANGE} / damage.reported)`);
 }
 
-module.exports = { router, setupPaiementsConsumers };
+module.exports = { router, setupPaiementsConsumers, preparerTable };
