@@ -62,6 +62,8 @@ git log --oneline origin/master..HEAD
 
 ## Valeur ajoutée · 2 points
 
+**Tolérance aux pannes.** Montrer les ports 8083 et 8093 dans le script PowerShell. Arrêter une seule réplique avec `docker compose stop repair2`, puis refaire plusieurs GET /api/garage-services dans Swagger. Inspecter X-Instance-Port. La réplique 8083 assure seule les lectures. Relancer `docker compose start repair2`, attendre son retour dans Eureka et répéter le script. La Gateway réessaie les GET jusqu’à trois fois en cas de panne transitoire. Elle ne rejoue pas les POST de réservation. La première lecture peut être plus lente pendant la mise à jour du registre.
+
 Sur une base de démonstration, lancer `node scripts/verify.mjs --workflow`. Le scénario crée des données. Montrer dans le script les deux réservations concurrentes du même créneau, les codes attendus 201 et 409 et le contrôle d’une seule demande créée. Expliquer ensuite pourquoi MS1 bloque l’acceptation d’une offre pendant la réparation, puis montrer l’historique après intervention. Présenter cette fonctionnalité comme une intégration d’équipe en précisant sa contribution personnelle.
 
 Pour RabbitMQ, ouvrir [la console](http://localhost:15672) et lancer `docker compose exec -T rabbitmq rabbitmqctl list_queues name consumers messages_ready`. Distinguer la suspension du garage reçue de MS5, les changements de statut et annulations publiés par MS3, et les rappels différés. Montrer un consommateur sur chacune des files ms6.notifications.repair et ms6.notifications.appointment. MS6 enregistre chaque notification en MySQL avant acquittement. La clé primaire eventId évite les doublons.
