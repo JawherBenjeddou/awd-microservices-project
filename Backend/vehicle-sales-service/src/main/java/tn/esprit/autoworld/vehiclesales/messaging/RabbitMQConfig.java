@@ -38,6 +38,14 @@ public class RabbitMQConfig {
 
 	public static final String QUEUE_ANNONCE_VENDUE = "messagerie.annonce-vendue";
 
+	/** Shared exchange of the platform: MS6 publishes its moderation decisions on it. */
+	public static final String EXCHANGE_EVENTS = "autoworld.events";
+
+	public static final String RK_ANNONCE_RETIREE = "ListingRemoved";
+
+	/** Consumed by MS1 itself (see ModerationListener). */
+	public static final String QUEUE_ANNONCE_RETIREE = "vente.annonce-retiree";
+
 	@Bean
 	public TopicExchange venteExchange() {
 		return new TopicExchange(EXCHANGE_VENTE, true, false);
@@ -71,6 +79,21 @@ public class RabbitMQConfig {
 	@Bean
 	public Binding annonceVendueBinding() {
 		return BindingBuilder.bind(annonceVendueQueue()).to(venteExchange()).with(RK_ANNONCE_VENDUE);
+	}
+
+	@Bean
+	public TopicExchange eventsExchange() {
+		return new TopicExchange(EXCHANGE_EVENTS, true, false);
+	}
+
+	@Bean
+	public Queue annonceRetireeQueue() {
+		return new Queue(QUEUE_ANNONCE_RETIREE, true);
+	}
+
+	@Bean
+	public Binding annonceRetireeBinding() {
+		return BindingBuilder.bind(annonceRetireeQueue()).to(eventsExchange()).with(RK_ANNONCE_RETIREE);
 	}
 
 	/**
