@@ -2,7 +2,7 @@ const { Router } = require('express');
 const service = require('./messagerie.service');
 
 // Mounted on /api/interactions/messagerie (see src/app.js).
-const router = Router();
+const router = Router({ caseSensitive: true });
 
 // Called by MS1 "contacter le vendeur": opens the conversation or returns the existing one.
 router.post('/conversations', async (req, res) => {

@@ -1,0 +1,351 @@
+<small>PIÈCES DÉTACHÉES</small>
+<h1>Pièces<span>.</span></h1>
+<div class="row subnav">
+  @for (v of views; track v) {
+    <button [class.active]="view === v" [disabled]="shell.busy" (click)="open(v)">
+      {{ v }}{{ v === 'Catalogue' && units ? ' · panier ' + units : '' }}
+    </button>
+  }
+</div>
+
+@if (view === 'Catalogue') {
+  <form class="panel searchbar parts" (ngSubmit)="find()">
+    <label
+      >Recherche<input
+        name="q"
+        maxlength="80"
+        placeholder="Nom ou référence"
+        [(ngModel)]="search.q"
+    /></label>
+    <label
+      >Véhicule du marché<select name="vehicle" [(ngModel)]="vehicle" (ngModelChange)="pickVehicle()">
+        <option [ngValue]="0">Tous les véhicules</option>
+        @for (c of market; track c.id) {
+          <option [ngValue]="c.id">{{ vehicleName(c) }}</option>
+        }
+      </select></label
+    >
+    <label>Marque<input name="brand" maxlength="60" [(ngModel)]="search.marque" /></label>
+    <label>Modèle<input name="model" maxlength="60" [(ngModel)]="search.modele" /></label>
+    <label
+      >Année<input name="year" type="number" min="1886" max="2100" [(ngModel)]="search.annee"
+    /></label>
+    <button class="primary" [disabled]="shell.busy || incomplete || badYear">Rechercher</button>
+  </form>
+  <div class="row">
+    <label
+      >Catégorie<select aria-label="Filtrer par catégorie" [(ngModel)]="category">
+        <option value="">Toutes</option>
+        @for (c of categoryKeys; track c) {
+          <option [value]="c">{{ categories[c] }}</option>
+        }
+      </select></label
+    >
+    <button [disabled]="shell.busy" (click)="reset()">Tout le catalogue</button>
+  </div>
+  <p>
+    @if (incomplete) {
+      Indiquez la marque et le modèle ensemble ; l’année les précise.
+    } @else if (badYear) {
+      L’année est un nombre entier entre 1886 et 2100.
+    } @else {
+      {{ shown.length }} pièce{{ shown.length > 1 ? 's' : '' }}
+      {{ found ? 'pour ' + found : 'au catalogue' }}.
+    }
+  </p>
+  <div class="grid two">
+    <div>
+      @for (part of shown; track part.id) {
+        <button class="panel entry" [class.active]="chosen?.id === part.id" (click)="pick(part)">
+          <small>{{ part.reference }} · {{ categories[part.categorie] }} · {{ part.fabricant }}</small>
+          <h3>{{ part.nom }}</h3>
+          <p>{{ fits(part) }}</p>
+        </button>
+      } @empty {
+        <p class="panel">
+          Aucune pièce ne correspond. Élargissez la recherche ou revenez à tout le catalogue.
+        </p>
+      }
+    </div>
+    <div>
+      @if (chosen; as part) {
+        <section class="panel stack">
+          <div class="heading">
+            <div>
+              <small>{{ part.reference }} · {{ part.fabricant }}</small>
+              <h2>{{ part.nom }}</h2>
+            </div>
+            <span class="badge">{{ categories[part.categorie] }}</span>
+          </div>
+          <p>Compatible : {{ fits(part) }}</p>
+          @if (market.length) {
+            <div class="row">
+              <select aria-label="Véhicule à vérifier" [(ngModel)]="checked" (ngModelChange)="check = undefined">
+                @for (c of market; track c.id) {
+                  <option [ngValue]="c.id">{{ c.titre }} · {{ c.vehicule.annee }}</option>
+                }
+              </select>
+              <button [disabled]="shell.busy || !checked" (click)="verify()">
+                Vérifier la compatibilité
+              </button>
+            </div>
+            @if (check; as c) {
+              <p class="note" [class.ok]="c.ok" [class.bad]="!c.ok">{{ c.text }}</p>
+            }
+          }
+          <h3>Offres ({{ part.offres.length }})</h3>
+          @for (o of part.offres; track o.id) {
+            <div class="line offer">
+              <div class="heading">
+                <b>{{ tnd(o.prix) }}</b>
+                <span class="badge" [attr.data-status]="o.etat">{{ conditions[o.etat] }}</span>
+              </div>
+              <p>
+                {{ seller(o) }} ·
+                {{ o.stock ? o.stock + ' en stock' : 'rupture de stock' }}
+              </p>
+              @if (left(o) > 0) {
+                <div class="row">
+                  <input
+                    type="number"
+                    min="1"
+                    [max]="left(o)"
+                    [attr.aria-label]="'Quantité pour l’offre ' + o.id"
+                    [(ngModel)]="quantities[o.id]"
+                  />
+                  <button class="primary" [disabled]="shell.busy" (click)="add(o)">
+                    Ajouter au panier
+                  </button>
+                </div>
+              } @else if (o.stock) {
+                <p class="hint">Tout le stock de cette offre est dans votre panier.</p>
+              }
+            </div>
+          } @empty {
+            <p>Aucune offre pour cette pièce. Vous en avez une ? Proposez-la dans « Vendre ».</p>
+          }
+        </section>
+      } @else if (!basket.length) {
+        <p class="panel">
+          Choisissez une pièce pour voir ses offres, vérifier qu’elle convient à un véhicule et la
+          commander.
+        </p>
+      }
+      @if (basket.length) {
+        <section class="panel stack">
+          <h2>Panier</h2>
+          @for (line of basket; track line.offer.id) {
+            <div class="line fact">
+              <span
+                >{{ line.quantity }} × {{ line.part.nom }} · {{ conditions[line.offer.etat] }}</span
+              >
+              <span class="row">
+                <b>{{ tnd(line.offer.prix * line.quantity) }}</b>
+                <button
+                  [disabled]="shell.busy"
+                  [attr.aria-label]="'Retirer ' + line.part.nom + ' du panier'"
+                  (click)="remove(line)"
+                >
+                  Retirer
+                </button>
+              </span>
+            </div>
+          }
+          <div class="heading">
+            <span>Total</span>
+            <strong class="amount">{{ tnd(total) }}</strong>
+          </div>
+          <button class="primary" [disabled]="shell.busy" (click)="order()">
+            Commander {{ units }} article{{ units > 1 ? 's' : '' }}
+          </button>
+          <p class="hint">Le paiement se fait à l’étape suivante. Rien n’est débité maintenant.</p>
+        </section>
+      }
+    </div>
+  </div>
+} @else if (view === 'Mes commandes') {
+  <div class="grid two">
+    @for (o of orders; track o.id) {
+      <section class="panel stack">
+        <div class="heading">
+          <div>
+            <small>Commande n° {{ o.id }} · {{ stamp(o.dateCommande) }}</small>
+            <h3>{{ tnd(o.total) }}</h3>
+          </div>
+          <span class="badge" [attr.data-status]="o.statut">{{ statuses[o.statut] }}</span>
+        </div>
+        @for (l of o.lignes; track l.offreId) {
+          <div class="line fact">
+            <span>{{ l.quantite }} × {{ l.nom }} · {{ l.reference }}</span>
+            <b>{{ tnd(l.prixUnitaire * l.quantite) }}</b>
+          </div>
+        }
+        @if (o.expedition; as e) {
+          <p>
+            {{ e.transporteur }} · suivi {{ e.numeroSuivi }} · expédiée le
+            {{ stamp(e.dateExpedition) }} · livraison prévue {{ when(e.livraisonPrevue) }}
+          </p>
+        }
+        @if (o.statut === 'EN_ATTENTE_PAIEMENT') {
+          <div class="row">
+            @if (o.paiementId) {
+              <select
+                [attr.aria-label]="'Moyen de paiement pour la commande ' + o.id"
+                [(ngModel)]="method"
+              >
+                @for (m of methodKeys; track m) {
+                  <option [value]="m">{{ methods[m] }}</option>
+                }
+              </select>
+              <button class="primary" [disabled]="shell.busy" (click)="pay(o)">
+                Payer {{ tnd(o.total) }}
+              </button>
+            } @else {
+              <span>Paiement en préparation…</span>
+              <button [disabled]="shell.busy" (click)="refresh()">Actualiser</button>
+            }
+            <button [disabled]="shell.busy" (click)="cancel(o)">Annuler</button>
+          </div>
+        } @else if (o.statut === 'PAYEE') {
+          <p class="note">Paiement reçu. Le vendeur prépare l’expédition : vous serez prévenu.</p>
+        } @else if (o.statut === 'EXPEDIEE') {
+          <div class="row">
+            <button class="primary" [disabled]="shell.busy" (click)="receive(o)">
+              Confirmer la réception
+            </button>
+          </div>
+        }
+      </section>
+    } @empty {
+      <p class="panel">Vos commandes apparaîtront ici. Trouvez une pièce dans « Catalogue ».</p>
+    }
+  </div>
+} @else if (view === 'Vendre') {
+  <form class="panel grid two" (ngSubmit)="publish()" #offerForm="ngForm">
+    <label
+      >Pièce du catalogue<select name="part" required [(ngModel)]="offer.pieceId">
+        @for (p of catalogue; track p.id) {
+          <option [ngValue]="p.id">{{ p.reference }} · {{ p.nom }} ({{ p.fabricant }})</option>
+        }
+      </select></label
+    >
+    <label
+      >État<select name="condition" required [(ngModel)]="offer.etat">
+        @for (c of conditionKeys; track c) {
+          <option [value]="c">{{ conditions[c] }}</option>
+        }
+      </select></label
+    >
+    <label
+      >Prix unitaire en TND<input
+        name="price"
+        type="number"
+        min="0.01"
+        step="0.01"
+        required
+        [(ngModel)]="offer.prix"
+    /></label>
+    <label
+      >Quantité en stock<input
+        name="stock"
+        type="number"
+        min="0"
+        step="1"
+        required
+        [(ngModel)]="offer.stock"
+    /></label>
+    <label class="wide"
+      >Annonce liée (facultatif)<select name="listing" [(ngModel)]="offer.listingId">
+        <option [ngValue]="0">Aucune : pièce vendue seule</option>
+        @for (c of myListings; track c.id) {
+          <option [ngValue]="c.id">{{ c.titre }} · {{ c.vehicule.annee }}</option>
+        }
+      </select></label
+    >
+    <p class="hint wide">
+      Une offre liée à l’une de vos annonces quitte le catalogue si l’annonce est retirée par la
+      modération.
+    </p>
+    <button
+      class="primary wide"
+      [disabled]="shell.busy || offerForm.invalid || !offer.pieceId || !(offer.prix > 0) || offer.stock < 0"
+    >
+      Publier l’offre
+    </button>
+  </form>
+} @else {
+  <div class="row">
+    <label
+      >Statut<select aria-label="Filtrer par statut" [(ngModel)]="statusFilter" (ngModelChange)="filter()">
+        <option value="">Toutes</option>
+        @for (s of statusKeys; track s) {
+          <option [value]="s">{{ statuses[s] }}</option>
+        }
+      </select></label
+    >
+    <button [disabled]="shell.busy" (click)="refresh()">Actualiser</button>
+  </div>
+  <div class="grid two">
+    <div>
+      @for (o of all; track o.id) {
+        <section class="panel stack">
+          <div class="heading">
+            <div>
+              <small
+                >Commande n° {{ o.id }} · acheteur n° {{ o.acheteurId }} ·
+                {{ stamp(o.dateCommande) }}</small
+              >
+              <h3>{{ tnd(o.total) }}</h3>
+            </div>
+            <span class="badge" [attr.data-status]="o.statut">{{ statuses[o.statut] }}</span>
+          </div>
+          @for (l of o.lignes; track l.offreId) {
+            <p>{{ l.quantite }} × {{ l.nom }} · {{ l.reference }}</p>
+          }
+          @if (o.expedition; as e) {
+            <p>{{ e.transporteur }} · suivi {{ e.numeroSuivi }}</p>
+          }
+          @if (o.statut === 'PAYEE') {
+            <div class="row">
+              <button class="primary" [disabled]="shell.busy" (click)="prepare(o)">
+                Expédier
+              </button>
+            </div>
+          }
+        </section>
+      } @empty {
+        <p class="panel">Aucune commande{{ statusFilter ? ' avec ce statut' : '' }}.</p>
+      }
+    </div>
+    @if (shipping; as o) {
+      <form class="panel stack" (ngSubmit)="ship()" #shipForm="ngForm">
+        <small>Commande n° {{ o.id }} · acheteur n° {{ o.acheteurId }}</small>
+        <h2>Expédition</h2>
+        <label
+          >Transporteur<input name="carrier" required maxlength="100" [(ngModel)]="shipment.transporteur"
+        /></label>
+        <label
+          >Numéro de suivi<input
+            name="tracking"
+            required
+            maxlength="100"
+            [(ngModel)]="shipment.numeroSuivi"
+        /></label>
+        <label
+          >Livraison prévue<input
+            name="eta"
+            type="date"
+            required
+            [min]="today"
+            [(ngModel)]="shipment.livraisonPrevue"
+        /></label>
+        <div class="row">
+          <button class="primary" [disabled]="shell.busy || shipForm.invalid">
+            Enregistrer l’expédition
+          </button>
+          <button type="button" [disabled]="shell.busy" (click)="shipping = undefined">Fermer</button>
+        </div>
+      </form>
+    }
+  </div>
+}

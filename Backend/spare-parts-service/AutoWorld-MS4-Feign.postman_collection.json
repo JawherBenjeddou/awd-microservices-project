@@ -1,0 +1,427 @@
+{
+  "info": {
+    "name": "AutoWorld MS4 – OpenFeign via la Gateway",
+    "schema": "https://schema.getpostman.com/json/collection/v2.1.0/collection.json",
+    "description": "Tests de MS4 à travers la Gateway de la plateforme (http://localhost:8080). Renseigner la variable token avec un jeton Keycloak du realm autoworld (compte user ou admin), et repairId avec une demande de réparation existante de MS3. Les valeurs par défaut visent les données de démonstration : la pièce 6 (FLT-002) convient à l'annonce 1 (BMW M3 2018), la pièce 4 non. Le dossier « Stock partagé » demande le profil demo de MS4 ; les dossiers « arrêté » demandent d'arrêter le fournisseur indiqué."
+  },
+  "auth": {
+    "type": "bearer",
+    "bearer": [
+      {
+        "key": "token",
+        "value": "{{token}}",
+        "type": "string"
+      }
+    ]
+  },
+  "variable": [
+    {
+      "key": "baseUrl",
+      "value": "http://localhost:8080"
+    },
+    {
+      "key": "pieceId",
+      "value": "6"
+    },
+    {
+      "key": "incompatiblePieceId",
+      "value": "4"
+    },
+    {
+      "key": "listingId",
+      "value": "1"
+    },
+    {
+      "key": "repairId",
+      "value": "d17ceb55-8390-440f-bd4d-6ea8242a6d13"
+    },
+    {
+      "key": "repairIncompleteId",
+      "value": "3a95eac0-0a0d-4315-b531-7b9bd816d67a"
+    },
+    {
+      "key": "missingRepairId",
+      "value": "00000000-0000-0000-0000-000000000001"
+    },
+    {
+      "key": "token",
+      "value": ""
+    }
+  ],
+  "item": [
+    {
+      "name": "Nominal et erreurs",
+      "item": [
+        {
+          "name": "Compatibilité depuis vehicle-sales-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?listingId={{listingId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Fournisseur vehicle-sales-service et stock MS4 disponibles\", () => {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.fournisseur).to.eql(\"vehicle-sales-service\");",
+                  "  pm.expect(data.sourceId).to.eql(String(pm.variables.get(\"listingId\")));",
+                  "  pm.expect(data.disponibilite.pieceId).to.eql(Number(pm.variables.get(\"pieceId\")));",
+                  "  pm.expect(data.disponibilite.stockTotal).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Compatibilité depuis repair-maintenance-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?repairRequestId={{repairId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Fournisseur repair-maintenance-service et stock MS4 disponibles\", () => {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.fournisseur).to.eql(\"repair-maintenance-service\");",
+                  "  pm.expect(data.sourceId).to.eql(String(pm.variables.get(\"repairId\")));",
+                  "  pm.expect(data.disponibilite.pieceId).to.eql(Number(pm.variables.get(\"pieceId\")));",
+                  "  pm.expect(data.disponibilite.stockTotal).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Source obligatoire",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"exactement une\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Deux sources interdites",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?listingId={{listingId}}&repairRequestId={{repairId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 400\", () => pm.response.to.have.status(400));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"exactement une\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Annonce absente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?listingId=999999999"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"vehicle-sales-service\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Réparation absente",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?repairRequestId={{missingRepairId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 404\", () => pm.response.to.have.status(404));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"repair-maintenance-service\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Pièce incompatible",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{incompatiblePieceId}}/compatibility?listingId={{listingId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 409\", () => pm.response.to.have.status(409));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"Pièce incompatible\"));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Données véhicule MS3 incomplètes",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?repairRequestId={{repairIncompleteId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 502\", () => pm.response.to.have.status(502));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"incomplète\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Round Robin Feign MS1",
+      "description": "Exécuter huit itérations et montrer l’alternance des ports dans chaque log MS4.",
+      "item": [
+        {
+          "name": "Compatibilité depuis vehicle-sales-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?listingId={{listingId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Fournisseur vehicle-sales-service et stock MS4 disponibles\", () => {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.fournisseur).to.eql(\"vehicle-sales-service\");",
+                  "  pm.expect(data.sourceId).to.eql(String(pm.variables.get(\"listingId\")));",
+                  "  pm.expect(data.disponibilite.pieceId).to.eql(Number(pm.variables.get(\"pieceId\")));",
+                  "  pm.expect(data.disponibilite.stockTotal).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MS1 arrêté",
+      "description": "Arrêter les deux instances MS1 et attendre leur retrait d’Eureka. Exécuter dix itérations pour observer les deux circuits.",
+      "item": [
+        {
+          "name": "Annonce indisponible",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?listingId={{listingId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"vehicle-sales-service indisponible\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MS1 rétabli",
+      "item": [
+        {
+          "name": "Compatibilité depuis vehicle-sales-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?listingId={{listingId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Fournisseur vehicle-sales-service et stock MS4 disponibles\", () => {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.fournisseur).to.eql(\"vehicle-sales-service\");",
+                  "  pm.expect(data.sourceId).to.eql(String(pm.variables.get(\"listingId\")));",
+                  "  pm.expect(data.disponibilite.pieceId).to.eql(Number(pm.variables.get(\"pieceId\")));",
+                  "  pm.expect(data.disponibilite.stockTotal).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MS3 arrêté",
+      "item": [
+        {
+          "name": "Réparation indisponible",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?repairRequestId={{repairId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 503\", () => pm.response.to.have.status(503));",
+                  "pm.test(\"Détail de l’erreur\", () => pm.expect(pm.response.json().detail).to.include(\"repair-maintenance-service indisponible\"));"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "MS3 rétabli",
+      "item": [
+        {
+          "name": "Compatibilité depuis repair-maintenance-service",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/compatibility?repairRequestId={{repairId}}"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Fournisseur repair-maintenance-service et stock MS4 disponibles\", () => {",
+                  "  const data = pm.response.json();",
+                  "  pm.expect(data.fournisseur).to.eql(\"repair-maintenance-service\");",
+                  "  pm.expect(data.sourceId).to.eql(String(pm.variables.get(\"repairId\")));",
+                  "  pm.expect(data.disponibilite.pieceId).to.eql(Number(pm.variables.get(\"pieceId\")));",
+                  "  pm.expect(data.disponibilite.stockTotal).to.be.a(\"number\");",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "name": "Stock partagé",
+      "description": "Deux requêtes consécutives via la Gateway dynamique. Comparaison des réponses et des ports.",
+      "item": [
+        {
+          "name": "Lire le stock et l’instance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/availability"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Instance MS4 identifiable\", () => pm.expect([\"8084\", \"8094\"]).to.include(pm.response.headers.get(\"X-Parts-Instance\")));",
+                  "pm.collectionVariables.set(\"instanceStock\", pm.response.headers.get(\"X-Parts-Instance\"));",
+                  "pm.collectionVariables.set(\"referenceStock\", JSON.stringify(pm.response.json()));"
+                ]
+              }
+            }
+          ]
+        },
+        {
+          "name": "Vérifier le stock sur l’autre instance",
+          "request": {
+            "method": "GET",
+            "header": [],
+            "url": "{{baseUrl}}/api/parts/{{pieceId}}/availability"
+          },
+          "event": [
+            {
+              "listen": "test",
+              "script": {
+                "type": "text/javascript",
+                "exec": [
+                  "pm.test(\"HTTP 200\", () => pm.response.to.have.status(200));",
+                  "pm.test(\"Même stock depuis l’autre MS4\", () => {",
+                  "  pm.expect([\"8084\", \"8094\"]).to.include(pm.response.headers.get(\"X-Parts-Instance\"));",
+                  "  pm.expect(pm.response.headers.get(\"X-Parts-Instance\")).not.to.eql(pm.collectionVariables.get(\"instanceStock\"));",
+                  "  pm.expect(JSON.stringify(pm.response.json())).to.eql(pm.collectionVariables.get(\"referenceStock\"));",
+                  "});"
+                ]
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

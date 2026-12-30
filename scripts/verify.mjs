@@ -1,12 +1,18 @@
 // Node 20+. Read-only by default. --workflow creates a sale, a booking and a review.
 // --rental publishes a rental vehicle, books it twice, pays, checks it in and out with a damage,
 // cancels the second booking, then withdraws the vehicle (MS2 with MS5, MS6 and RabbitMQ).
+// --parts publishes a part offer attached to a new listing, orders it, pays (MS6), ships and
+// receives it, then reports the listing and lets the administrator remove it (MS4 with MS1, MS6
+// and RabbitMQ). The demo stock is not touched: the scenario only buys from its own offer.
 // --suspension suspends then reactivates the garage "Garage du Port" (MS5 → RabbitMQ → MS3):
 // its open requests and appointments are cancelled, so it is a separate option.
 import assert from "node:assert/strict";
+import { request } from "node:http";
 import { setTimeout as wait } from "node:timers/promises";
 
 const base = process.env.AUTOWORLD_URL || "http://localhost:4200";
+// The Swagger portal and the OpenAPI documents are served by the Gateway itself.
+const gateway = process.env.AUTOWORLD_GATEWAY || "http://localhost:8080";
 const api = base + "/api/";
 async function login(username, password) {
   const result = await fetch(
@@ -50,6 +56,21 @@ async function call(token, path, method = "GET", body, expected = 200) {
       text.slice(0, 300),
   );
   return text && JSON.parse(text);
+}
+/** Status of a GET sent straight to the Gateway with extra headers; fetch refuses to send "Connection". */
+function statusWith(token, path, headers) {
+  return new Promise((resolve, reject) => {
+    const url = new URL(gateway + "/api/" + path);
+    request(
+      { host: url.hostname, port: url.port, path: url.pathname, headers: { Authorization: "Bearer " + token, ...headers } },
+      (response) => {
+        response.resume();
+        resolve(response.statusCode);
+      },
+    )
+      .on("error", reject)
+      .end();
+  });
 }
 
 assert.equal((await fetch(api + "listings")).status, 401);
@@ -108,8 +129,280 @@ assert.ok(Array.isArray(await call(user, "rentals/vehicles")));
 await call(user, "rentals/vehicles", "POST", {}, 403);
 await call(user, "payments", "POST", {}, 403);
 await call(user, "payments/1/refund", "POST", {}, 403);
+// MS6 would answer the same route under another spelling: the Gateway refuses that one too.
+await call(user, "payments/1/REFUND", "POST", {}, 403);
+await call(user, "payments/1/Refund/", "POST", {}, 403);
 assert.ok(Array.isArray(await call(user, "bookings/history")));
-console.log("Rental: 401 without token, fleet reserved to agencies, payments reserved to MS2 OK");
+console.log("Rental: 401 without token, fleet reserved to agencies, payments reserved to MS2 and MS4 OK");
+
+// MS4: secured like the others; the catalogue is searched by text or by vehicle.
+assert.equal((await fetch(api + "parts/search")).status, 401);
+assert.equal((await fetch(api + "parts-orders")).status, 401);
+for (let i = 0; i < 60; i++) {
+  const res = await fetch(api + "parts/search", {
+    headers: { Authorization: "Bearer " + user },
+  });
+  await res.arrayBuffer();
+  if (res.status !== 503) break;
+  await wait(1000);
+}
+const references = (parts) => parts.map((p) => p.reference);
+assert.ok((await call(user, "parts/search")).length >= 10, "The demo catalogue has ten parts");
+const forBmw = references(await call(user, "parts/search?marque=bmw&modele=m3&annee=2018"));
+assert.ok(forBmw.includes("FLT-002") && !forBmw.includes("FLT-001"));
+assert.ok(forBmw.includes("HUI-001"), "A universal part fits every vehicle");
+assert.deepEqual(references(await call(user, "parts/search?q=batterie")), ["BAT-001"]);
+await call(user, "parts/search?marque=BMW", "GET", undefined, 400);
+// Contract of MS3: the parts that fit a vehicle, then the price and the stock of the chosen ones.
+const fitting = (await call(user, "parts/compatible?marque=BMW&modele=M3&annee=2018")).items;
+assert.ok(fitting.length && fitting.every((i) => i.partId && i.name && i.price > 0));
+const inStock = fitting.find((i) => i.stock > 0);
+assert.ok(inStock, "MS4 must have a part in stock for a BMW M3 2018");
+const availability = await call(user, "parts/availability", "POST", {
+  items: [{ partId: inStock.partId, quantity: 1 }],
+});
+assert.deepEqual([availability.allAvailable, availability.total], [true, inStock.price]);
+await call(user, "parts/availability", "POST", { items: [{ partId: 999999, quantity: 1 }] }, 404);
+// MS4 -> MS1 (OpenFeign, with the token of the user): the vehicle of a listing decides.
+const partId = async (reference) => (await call(user, "parts/search?reference=" + reference))[0].id;
+const m3 = (await call(user, "listings")).find(
+  (l) =>
+    l.vehicule.marque === "BMW" &&
+    l.vehicule.modele === "M3" &&
+    l.vehicule.annee >= 2014 &&
+    l.vehicule.annee <= 2020,
+);
+if (m3) {
+  const fits = await call(user, "parts/" + (await partId("FLT-002")) + "/compatibility?listingId=" + m3.id);
+  assert.deepEqual([fits.fournisseur, fits.marque, fits.modele], ["vehicle-sales-service", "BMW", "M3"]);
+  await call(user, "parts/" + (await partId("FLT-001")) + "/compatibility?listingId=" + m3.id, "GET", undefined, 409);
+}
+// An order belongs to its buyer; listing every order and shipping are for the administrator.
+await call(user, "parts-orders", "GET", undefined, 403);
+await call(user, "parts-orders/history?acheteurId=1", "GET", undefined, 403);
+assert.ok(Array.isArray(await call(user, "parts-orders/history?acheteurId=2")));
+assert.ok(Array.isArray(await call(admin, "parts-orders")));
+await call(user, "parts-orders", "POST", { acheteurId: 1, lignes: [{ offreId: 1, quantite: 1 }] }, 403);
+await call(user, "parts/offers", "POST", { pieceId: 1, vendeurId: 1, etat: "NEUVE", prix: 10, stock: 1 }, 403);
+console.log("Parts: 401 without token, search by text and by vehicle, MS3 contract, MS1 lookup, ownership OK");
+
+// MS6: notifications, reports and statistics. MS6 reads no token: it trusts the Gateway headers.
+for (const path of ["notifications", "reports", "admin/stats"])
+  assert.equal((await fetch(api + path)).status, 401);
+assert.ok(Array.isArray(await call(user, "notifications")));
+assert.equal(typeof (await call(user, "notifications/unread-count")).nonLues, "number");
+assert.ok(
+  (await call(user, "reports")).every((r) => String(r.auteurId) === "2"),
+  "A user only reads their own reports",
+);
+await call(user, "reports", "POST", { annonceId: 999999, motif: "FRAUDE" }, 404);
+await call(user, "reports", "POST", { annonceId: 1, motif: "INCONNU" }, 400);
+await call(user, "reports/1/decision", "PUT", { decision: "RETIRER" }, 403);
+await call(user, "admin/stats", "GET", undefined, 403);
+const stats = await call(admin, "admin/stats");
+for (const block of ["messagerie", "paiements", "avis", "notifications", "signalements"])
+  assert.equal(typeof stats[block], "object", "admin/stats must describe " + block);
+// Identity headers typed by a client are dropped: only the token says who calls.
+const forged = await fetch(api + "admin/stats", {
+  headers: {
+    Authorization: "Bearer " + user,
+    "X-User-Roles": "ADMIN",
+    "X-Profile-Id": "1",
+    "X-User-Id": "someone-else",
+  },
+});
+assert.equal(forged.status, 403, "Forged identity headers must be ignored");
+console.log("Interactions: notifications, reports and statistics secured by the Gateway headers OK");
+
+// Documentation: the Gateway lists the six services and serves each OpenAPI document.
+const portal = await fetch(gateway + "/v3/api-docs/swagger-config").catch(() => null);
+if (portal?.ok) {
+  const documents = (await portal.json()).urls;
+  assert.deepEqual(
+    documents.map((d) => d.name.slice(0, 3)),
+    ["MS1", "MS2", "MS3", "MS4", "MS5", "MS6"],
+  );
+  for (const document of documents) {
+    const openapi = await (await fetch(gateway + document.url)).json();
+    assert.ok(Object.keys(openapi.paths).length > 5, document.name + " has no documented path");
+  }
+  // Of MS6, which has no security of its own, only the document is reachable without a token.
+  assert.equal((await fetch(gateway + "/interactions/api/payments")).status, 401);
+  console.log("Swagger: MS1 to MS6 documented through the Gateway OK");
+} else console.log("Swagger: Gateway not reachable on " + gateway + ", skipped");
+
+if (process.argv.includes("--parts")) {
+  const stamp = Date.now();
+  const until = async (read, ok, label) => {
+    for (let i = 0; i < 40; i++) {
+      const value = await read();
+      if (ok(value)) return value;
+      await wait(500);
+    }
+    throw Error(label);
+  };
+  const car = await call(
+    admin,
+    "listings",
+    "POST",
+    {
+      vendeurId: 1,
+      titre: "Validation pièces " + stamp,
+      prix: 39000,
+      negociable: true,
+      statut: "PUBLIEE",
+      vehicule: {
+        marque: "BMW",
+        modele: "M3",
+        annee: 2018,
+        kilometrage: 72000,
+        carburant: "ESSENCE",
+        immatriculation: "P" + stamp,
+      },
+    },
+    201,
+  );
+  // The seller attaches a used part to the listing: every order below buys from this offer.
+  const filter = await partId("FLT-002");
+  const offered = { pieceId: filter, vendeurId: 1, etat: "OCCASION", prix: 19.5, stock: 3, listingId: car.id };
+  const offer = await call(admin, "parts/offers", "POST", offered, 201);
+  const stock = async () =>
+    (await call(user, "parts/" + filter)).offres.find((o) => o.id === offer.id)?.stock;
+  const order = (token, acheteurId, quantite, expected = 201) =>
+    call(token, "parts-orders", "POST", { acheteurId, lignes: [{ offreId: offer.id, quantite }] }, expected);
+  const read = (token, id) => call(token, "parts-orders/" + id);
+  const payment = async (token, id) => (await call(token, "payments")).find((p) => p.paiementId === id);
+  const pay = (token, id, expected = 200) =>
+    call(token, "payments/" + id + "/pay", "POST", { methode: "E_DINAR" }, expected);
+
+  await order(user, 2, 4, 409);
+  // MS4 records the order and opens its payment in MS6 (OpenFeign); nothing is taken yet.
+  const first = await order(user, 2, 2);
+  assert.deepEqual([first.statut, Number(first.total)], ["EN_ATTENTE_PAIEMENT", 39]);
+  assert.ok(first.paiementId, "MS6 must have opened the payment (MS4 -> MS6)");
+  const opened = await payment(user, first.paiementId);
+  assert.deepEqual([opened.objet, opened.commandeId, opened.statut, opened.total], ["PIECES", first.id, "PENDING", 39]);
+  assert.equal(await stock(), 3, "The stock is taken when the payment is confirmed, not before");
+  await read(admin, first.id);
+  // Only its customer pays; MS6 asks MS4, then publishes PaymentCompleted and MS4 takes the stock.
+  await pay(admin, first.paiementId, 403);
+  assert.equal((await pay(user, first.paiementId)).statut, "COMPLETED");
+  await until(() => read(user, first.id), (o) => o.statut === "PAYEE", "PaymentCompleted must reach MS4");
+  assert.equal(await stock(), 1);
+  // Paid twice: MS6 publishes again, MS4 recognises the payment and takes nothing more.
+  await pay(user, first.paiementId);
+  await wait(1500);
+  assert.equal(await stock(), 1, "A repeated PaymentCompleted must not take the stock twice");
+  // A buyer cannot take their money back and keep the order: the refund belongs to MS4.
+  await call(user, "payments/" + first.paiementId + "/REFUND", "POST", {}, 403);
+  assert.equal((await payment(user, first.paiementId)).statut, "COMPLETED");
+  await call(user, "parts-orders/" + first.id + "/cancel", "PUT", undefined, 409);
+
+  // An unpaid order is cancelled by its buyer: its payment is closed in MS6.
+  const dropped = await order(user, 2, 1);
+  await call(admin, "parts-orders/" + dropped.id + "/cancel", "PUT");
+  assert.equal((await read(user, dropped.id)).statut, "ANNULEE");
+  assert.equal((await payment(user, dropped.paiementId)).statut, "CANCELLED");
+  await pay(user, dropped.paiementId, 409);
+
+  // Last unit: two buyers order it. The first payment wins, the other order is cancelled and
+  // its payment refunded.
+  const mine = await order(user, 2, 1);
+  const theirs = await order(admin, 1, 1);
+  await call(user, "parts-orders/" + theirs.id, "GET", undefined, 403);
+  // Nor the payment of somebody else, even by asking the Gateway to drop the header that names
+  // the caller ("Connection" lists headers a proxy must not forward).
+  await call(user, "payments/" + theirs.paiementId, "GET", undefined, 403);
+  const dropProfile = { Connection: "keep-alive, X-Profile-Id" };
+  assert.equal(
+    await statusWith(user, "payments/" + theirs.paiementId, dropProfile),
+    403,
+    "The Gateway must keep the identity headers it writes",
+  );
+  assert.equal(await statusWith(admin, "payments/" + theirs.paiementId, dropProfile), 200);
+  await pay(user, mine.paiementId);
+  await until(() => read(user, mine.id), (o) => o.statut === "PAYEE", "The first payment must win");
+  await pay(admin, theirs.paiementId);
+  await until(() => read(admin, theirs.id), (o) => o.statut === "ANNULEE", "An order paid after the stock is gone must be cancelled");
+  assert.equal((await payment(admin, theirs.paiementId)).statut, "REFUNDED");
+  assert.equal(await stock(), 0);
+  await order(user, 2, 1, 409);
+
+  // Shipping is for the administrator; MS4 publishes PartOrderShipped and MS6 notifies the buyer.
+  const shipment = (id) => ({
+    transporteur: "Aramex",
+    numeroSuivi: "VAL-" + stamp + "-" + id,
+    livraisonPrevue: new Date(Date.now() + 3 * 86_400_000).toISOString().slice(0, 10),
+  });
+  const notified = (token, pattern) =>
+    until(
+      () => call(token, "notifications"),
+      (list) => list.some((n) => pattern.test(n.message)),
+      "Missing notification " + pattern,
+    ).then((list) => list.find((n) => pattern.test(n.message)));
+  const seen = [];
+  await call(user, "parts-orders/" + first.id + "/ship", "PUT", shipment(first.id), 403);
+  await call(user, "parts-orders/" + first.id + "/deliver", "PUT", undefined, 409);
+  for (const o of [first, mine]) {
+    const shipped = await call(admin, "parts-orders/" + o.id + "/ship", "PUT", shipment(o.id));
+    assert.deepEqual([shipped.statut, shipped.expedition.numeroSuivi], ["EXPEDIEE", shipment(o.id).numeroSuivi]);
+    const note = await notified(user, new RegExp("VAL-" + stamp + "-" + o.id + "\\b"));
+    assert.deepEqual([note.type, note.ecran, note.lue], ["PartOrderShipped", "Pièces", false]);
+    seen.push([user, note]);
+    assert.equal((await call(user, "parts-orders/" + o.id + "/deliver", "PUT")).statut, "LIVREE");
+  }
+  await call(admin, "parts-orders/" + first.id + "/ship", "PUT", shipment(first.id), 409);
+  assert.ok((await call(admin, "parts-orders?statut=LIVREE")).some((o) => o.id === first.id));
+  assert.equal(
+    (await call(user, "parts-orders/history?acheteurId=2")).filter((o) =>
+      [first.id, dropped.id, mine.id].includes(o.id),
+    ).length,
+    3,
+  );
+  console.log(
+    "Parts: offer on a listing, order, MS6 payment, RabbitMQ confirmation, last unit refunded, shipment and notification OK",
+  );
+
+  // Moderation of MS6. A seller cannot report their own listing; one open report per user.
+  const report = (motif, expected = 201) =>
+    call(user, "reports", "POST", { annonceId: car.id, motif, description: "Validation " + stamp }, expected);
+  const decide = (token, id, decision, expected = 200) =>
+    call(token, "reports/" + id + "/decision", "PUT", { decision, commentaire: "Validation " + stamp }, expected);
+  await call(admin, "reports", "POST", { annonceId: car.id, motif: "FRAUDE" }, 409);
+  const rejected = await report("PRIX_ABUSIF");
+  assert.deepEqual([rejected.statut, rejected.annonceTitre, rejected.vendeurId], ["EN_ATTENTE", car.titre, 1]);
+  await report("DOUBLON", 409);
+  assert.ok((await call(admin, "reports?statut=EN_ATTENTE")).some((r) => r.id === rejected.id));
+  await decide(user, rejected.id, "RETIRER", 403);
+  // Rejected: the listing stays on the market and the author is told.
+  assert.equal((await decide(admin, rejected.id, "REJETER")).statut, "REJETE");
+  await decide(admin, rejected.id, "RETIRER", 409);
+  seen.push([user, await notified(user, new RegExp("« " + car.titre + " » reste en ligne"))]);
+  assert.equal((await call(user, "listings/" + car.id)).statut, "PUBLIEE");
+  // Accepted: MS6 publishes ListingRemoved. MS1 withdraws the listing, MS4 the attached offer.
+  const accepted = await report("FRAUDE");
+  assert.equal((await decide(admin, accepted.id, "RETIRER")).statut, "ACCEPTE");
+  await until(() => call(user, "listings/" + car.id), (l) => l.statut === "RETIREE", "MS1 must withdraw the listing");
+  // "Retirée" is also how a seller pauses a listing: this one cannot be put back on the market.
+  const withdrawn = await call(admin, "listings/" + car.id);
+  assert.equal(withdrawn.retireeParModeration, true);
+  const again = { vendeurId: 1, titre: withdrawn.titre, prix: withdrawn.prix, negociable: true, statut: "PUBLIEE", vehicule: withdrawn.vehicule };
+  await call(admin, "listings/" + car.id, "PUT", again, 409);
+  assert.equal((await call(admin, "listings/" + car.id)).statut, "RETIREE");
+  await until(stock, (s) => s === undefined, "MS4 must deactivate the offer attached to the listing");
+  await call(admin, "parts/offers", "POST", offered, 409);
+  await report("FRAUDE", 409);
+  const told = await notified(admin, new RegExp("« " + car.titre + " » a été retirée du marché : Validation"));
+  assert.deepEqual([told.type, told.ecran], ["ListingRemoved", "Marché"]);
+  seen.push([admin, told]);
+  seen.push([user, await notified(user, new RegExp("« " + car.titre + " » a été retirée du marché\\. Merci"))]);
+  // The scenario leaves the unread counters as it found them.
+  for (const [token, note] of seen) await call(token, "notifications/" + note.id + "/read", "PUT");
+  await call(admin, "notifications/" + seen[0][1].id + "/read", "PUT", undefined, 404);
+  console.log(
+    "Moderation: report, rejection, removal applied by MS1 and MS4 through RabbitMQ, notifications OK",
+  );
+}
 
 if (process.argv.includes("--rental")) {
   const stamp = Date.now();
@@ -353,13 +646,23 @@ assert.equal(
   1,
 );
 const path = "appointments/" + appointment.id;
+// MS3 -> MS4 (OpenFeign): a part that does not fit the vehicle is refused, a compatible one is
+// priced from the stock of MS4.
 await call(
   admin,
   path + "/quote",
   "POST",
-  { parts: [{ partId: 102, quantity: 1 }] },
+  { parts: [{ partId: await partId("FLT-001"), quantity: 1 }] },
+  409,
+);
+const quote = await call(
+  admin,
+  path + "/quote",
+  "POST",
+  { parts: [{ partId: inStock.partId, quantity: 1 }] },
   201,
 );
+assert.equal(Number(quote.partsTotal), inStock.price, "The quote must add the part priced by MS4");
 await call(user, "quotes/" + repair.id + "/decision", "PUT", {
   accepted: true,
 });

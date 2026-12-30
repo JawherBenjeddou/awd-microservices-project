@@ -4,6 +4,8 @@ export interface Car {
   prix: number;
   vendeurId: number;
   statut: string;
+  /** Set by MS1 once the moderation has removed the listing: its seller can no longer edit it. */
+  retireeParModeration?: boolean | null;
   description: string;
   negociable: boolean;
   photos: { url: string }[];
@@ -33,6 +35,7 @@ export interface Booking {
   repairRequestId: string;
   vehicleBrand: string;
   vehicleModel: string;
+  vehicleYear?: number | null;
   notes: string;
   mileageKm: number;
 }
@@ -44,6 +47,46 @@ export interface Repair {
   garageComment: string;
   vehicleListingId: number;
 }
+/** Part of MS4 that fits the vehicle of an appointment (GET parts/compatible). */
+export interface CompatiblePart {
+  partId: number;
+  name: string;
+  price: number;
+  stock: number;
+}
+/** Notification MS6 keeps for the signed-in user; "ecran" names the screen it is about. */
+export interface Notice {
+  id: number;
+  type: string;
+  titre: string;
+  message: string;
+  ecran?: string | null;
+  lue: boolean;
+  creeLe: string;
+}
+/** Report of a listing, sent to the moderation of MS6. */
+export interface Report {
+  id: number;
+  annonceId: number;
+  annonceTitre: string;
+  vendeurId: number;
+  auteurId: string;
+  motif: string;
+  description?: string | null;
+  statut: 'EN_ATTENTE' | 'ACCEPTE' | 'REJETE';
+  commentaire?: string | null;
+  decideLe?: string | null;
+  creeLe: string;
+}
+/** Reasons MS6 accepts for a report, worded for the form. */
+export const reasons: Record<string, string> = {
+  FRAUDE: 'Fraude ou arnaque',
+  PRIX_ABUSIF: 'Prix abusif',
+  CONTENU_INAPPROPRIE: 'Contenu inapproprié',
+  DOUBLON: 'Annonce en double',
+  VEHICULE_INDISPONIBLE: 'Véhicule déjà vendu ou indisponible',
+  AUTRE: 'Autre',
+};
 /** Conversation of the inbox: MS6 adds the caller's role and the live state of the listing (MS1). */
 export interface Thread {
   id: number;
@@ -120,9 +163,11 @@ const labels: Record<string, string> = {
   QUOTED: 'Devis proposé',
   ACCEPTED: 'Devis accepté',
   REJECTED: 'Devis refusé',
-  // MS6: conversation
+  // MS6: conversation, report
   OUVERTE: 'Ouverte',
   ARCHIVEE: 'Archivée',
+  ACCEPTE: 'Accepté · annonce retirée',
+  REJETE: 'Rejeté',
 };
 /** An unknown value is shown as it is: a new status of a service never breaks a screen. */
 export const label = (value?: string | null) => (value ? (labels[value] ?? value) : '');
@@ -181,6 +226,21 @@ export interface Shell {
   busy: boolean;
   /** success: the notice shown when the action ends well; a function when it depends on the outcome. */
   run(action: () => Promise<unknown>, success?: string | (() => string)): Promise<void>;
+  /** Opens the page of a listing in "Marché", from another screen. */
+  show?(listingId: number): void;
+}
+/**
+ * Reloads a list as soon as the shell is free. The shell ignores an action started while another
+ * one runs: a second choice made quickly in a select (arrow keys) would otherwise leave the list
+ * of the first choice under the value of the second. Only the last choice is applied.
+ */
+export function whenFree(
+  owner: { shell: Shell; waiting?: ReturnType<typeof setTimeout> },
+  reload: () => void,
+) {
+  clearTimeout(owner.waiting);
+  if (owner.shell.busy) owner.waiting = setTimeout(() => whenFree(owner, reload), 100);
+  else reload();
 }
 
 /** Failed call: the message is ready to display, the status lets a screen treat 404 as "nothing yet". */

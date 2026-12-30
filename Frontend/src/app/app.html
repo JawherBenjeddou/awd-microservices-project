@@ -14,12 +14,48 @@
         }
       </nav>
       <div class="who">
+        <button
+          class="bell"
+          [class.on]="bell"
+          [attr.aria-expanded]="bell"
+          [attr.aria-label]="
+            'Notifications' + (unread ? ' : ' + unread + ' non lue' + (unread > 1 ? 's' : '') : '')
+          "
+          (click)="toggleBell()"
+        >
+          <svg viewBox="0 0 24 24" width="18" height="18" aria-hidden="true">
+            <path
+              d="M12 3a6 6 0 0 0-6 6v3.6L4.3 16a1 1 0 0 0 .9 1.5h13.6a1 1 0 0 0 .9-1.5L18 12.6V9a6 6 0 0 0-6-6Zm-2.3 16.5a2.4 2.4 0 0 0 4.6 0Z"
+              fill="currentColor"
+            />
+          </svg>
+          @if (unread) {
+            <b>{{ unread > 99 ? '99+' : unread }}</b>
+          }
+        </button>
         <span
           ><b>{{ session.name }}</b
           ><small>{{ session.role }}</small></span
         >
         <button class="account" (click)="session.logout()">Déconnexion ↗</button>
       </div>
+      @if (bell) {
+        <section class="panel notices" aria-label="Notifications">
+          <div class="heading">
+            <h3>Notifications</h3>
+            <button [disabled]="busy || !unread" (click)="readAll()">Tout marquer comme lu</button>
+          </div>
+          @for (n of notices; track n.id) {
+            <button class="entry" [class.unread]="!n.lue" (click)="openNotice(n)">
+              <small>{{ stamp(n.creeLe) }}{{ n.ecran ? ' · ' + n.ecran : '' }}</small>
+              <b>{{ n.titre }}</b>
+              <span>{{ n.message }}</span>
+            </button>
+          } @empty {
+            <p>Aucune notification pour le moment.</p>
+          }
+        </section>
+      }
     } @else {
       <span class="country">TUNISIE &nbsp; / &nbsp; FR</span>
     }
@@ -210,7 +246,12 @@
               </p>
               <button class="primary" (click)="decision('sold')">Confirmer la vente</button>
             }
-            @if (
+            @if (car.retireeParModeration) {
+              <p class="note bad">
+                Annonce retirée par la modération : elle ne peut plus être modifiée ni remise en
+                ligne.
+              </p>
+            } @else if (
               car.statut === 'PUBLIEE' || car.statut === 'BROUILLON' || car.statut === 'RETIREE'
             ) {
               <button (click)="edit(car)">Modifier l’annonce</button>
@@ -288,6 +329,33 @@
                   : 'Vous n’avez pas encore fait d’offre.'
               }}
             </p>
+          }
+          @if (!owns(car) && available(car)) {
+            <details class="report">
+              <summary>Signaler cette annonce</summary>
+              @if (reported; as r) {
+                <p class="note">
+                  Signalement envoyé le {{ stamp(r.creeLe) }} ({{ reasons[r.motif] || r.motif }}). La
+                  modération l’examine : vous serez prévenu de sa décision.
+                </p>
+              } @else {
+                <label
+                  >Motif<select [(ngModel)]="reason">
+                    @for (k of reasonKeys; track k) {
+                      <option [value]="k">{{ reasons[k] }}</option>
+                    }
+                  </select></label
+                >
+                <label
+                  >Précisions (facultatif)<textarea
+                    maxlength="500"
+                    placeholder="Ce qui vous fait douter de cette annonce"
+                    [(ngModel)]="reasonText"
+                  ></textarea>
+                </label>
+                <button [disabled]="busy" (click)="report(car)">Envoyer le signalement</button>
+              }
+            </details>
           }
         </div>
       </div>
@@ -391,11 +459,38 @@
                   }
                   @if (b.status === 'CONFIRMED') {
                     @if (session.pro && r.status === 'SUBMITTED') {
-                      <label class="check"
-                        ><input type="checkbox" [(ngModel)]="part" /> Ajouter un filtre à
-                        huile</label
-                      >
-                      <button (click)="update(b, 'quote')">Établir le devis</button>
+                      @if (compatible.length) {
+                        <div class="row">
+                          <label
+                            >Pièce à ajouter au devis<select [(ngModel)]="partId">
+                              <option [ngValue]="0">Aucune : main-d’œuvre seule</option>
+                              @for (p of compatible; track p.partId) {
+                                <option [ngValue]="p.partId">
+                                  {{ p.name }} · {{ price.format(p.price) }} TND ·
+                                  {{ p.stock }} en stock
+                                </option>
+                              }
+                            </select></label
+                          >
+                          @if (partId) {
+                            <label
+                              >Quantité<input
+                                type="number"
+                                min="1"
+                                [max]="partStock"
+                                [(ngModel)]="partQuantity"
+                            /></label>
+                          }
+                        </div>
+                      } @else {
+                        <p class="hint">
+                          Aucune pièce en stock pour {{ b.vehicleBrand }} {{ b.vehicleModel }} : le
+                          devis porte sur la main-d’œuvre.
+                        </p>
+                      }
+                      <button [disabled]="badQuantity" (click)="update(b, 'quote')">
+                        Établir le devis
+                      </button>
                     }
                     @if (r.status === 'QUOTED' && !session.pro) {
                       <div class="row">
@@ -452,9 +547,17 @@
         </div>
       </div>
     } @else if (tab === 'Location') {
-      <app-location-tab [shell]="this" />
+      @for (opened of [visit]; track opened) {
+        <app-location-tab [shell]="this" />
+      }
+    } @else if (tab === 'Pièces') {
+      @for (opened of [visit]; track opened) {
+        <app-parts-tab [shell]="this" [start]="partsView" />
+      }
     } @else if (tab === 'Profil') {
       <app-profile-tab [shell]="this" />
+    } @else if (tab === 'Modération' && session.admin) {
+      <app-moderation-tab [shell]="this" />
     } @else if (tab === 'Messages') {
       <small>ACHATS & VENTES</small>
       <h1>Messages<span>.</span></h1>

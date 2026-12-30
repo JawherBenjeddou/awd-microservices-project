@@ -13,15 +13,26 @@ use a different technology from the Spring Boot services.
 | Name in Eureka| `INTERACTION-SERVICE`                   |
 | Stack         | Node.js 18+, Express, Sequelize, eureka-js-client, amqplib (RabbitMQ) |
 
-**Status:** the Messagerie module is implemented (see
-[src/modules/messagerie/README.md](src/modules/messagerie/README.md)): 2 synchronous functions
-that call MS1 and 3 RabbitMQ consumers of MS1's sale events. The other modules are still empty.
+**Status:** the five modules are implemented. Each one has its README:
+
+| Module | What it does | With |
+|--------|--------------|------|
+| [Messagerie](src/modules/messagerie/README.md) | Conversations between a buyer and a seller; system messages for offers and sales | MS1 (REST and RabbitMQ) |
+| [Paiements](src/modules/paiements/README.md) | Payment of a rental booking or of a parts order, deposit, refund | MS2 and MS4 (OpenFeign callers, RabbitMQ) |
+| [Avis](src/modules/avis/README.md) | Reviews of a garage after a completed repair | MS3 (REST), MS5 (RabbitMQ) |
+| [Notifications](src/modules/notifications/README.md) | One notification per recipient for the events of MS1, MS2, MS3, MS4 and of the moderation | RabbitMQ only |
+| [Modération](src/modules/moderation/README.md) | Reports of listings, decision of the administrator, statistics of the service | MS1 (REST), MS1 and MS4 (RabbitMQ) |
+
+MS6 reads no token. Behind the Gateway it trusts three headers, which the Gateway removes from the
+client request and fills from the Keycloak token: `X-Profile-Id`, `X-User-Id` and `X-User-Roles`.
 
 Shared pieces a module can reuse:
 
 | File | Use |
 |------|-----|
-| `src/config/rabbitmq.js` | `startRabbit([setup])`: one RabbitMQ connection, reconnects every 5 s; each module passes a function that declares its queues and consumers |
+| `src/config/rabbitmq.js` | `startRabbit([setup])`: one RabbitMQ connection, reconnects every 5 s; each module passes a function that declares its queues and consumers. `consume(channel, {exchange, queue, keys, handler})` declares a durable queue and acknowledges; `publish(exchange, key, payload, headers)` answers `true` once the broker has confirmed the event (publisher confirms), `false` otherwise |
+| `src/services/identity.js` | `caller(req)`, `requireProfile(req)`, `requireAdmin(req)`: who calls, from the headers set by the Gateway |
+| `src/openapi.js` | OpenAPI 3 document of the whole service, served at `/v3/api-docs` and listed in the Swagger portal of the Gateway |
 | `src/services/serviceDiscovery.js` | `resolveServiceUrl('VEHICLE-SALES-SERVICE')`: address of a Spring Boot service from Eureka (UP instances in turn) |
 | `src/services/httpError.js` | `throw new HttpError(409, 'message')`: answered as `{ status, error, message }` by the error handler in `app.js` |
 
@@ -59,6 +70,9 @@ committed.
 | `EUREKA_HOSTS` | `localhost:8761,localhost:8762` | Eureka servers, comma separated      |
 | `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672` | RabbitMQ broker                  |
 | `VEHICLE_SALES_URL` | empty (use Eureka)         | fixed address of MS1, optional       |
+| `PARTS_URL`    | empty (use Eureka)              | fixed address of MS4, optional       |
+| `RENTAL_URL`   | `http://localhost:8082`         | address of MS2 (payment of a booking) |
+| `REPAIR_URL`   | `http://localhost:8083`         | address of MS3 (review of a repair)  |
 
 ## Run
 
@@ -72,6 +86,20 @@ npm run dev    # nodemon, restarts on file change
 The service appears as `INTERACTION-SERVICE` on http://localhost:8761/ and
 http://localhost:8762/ within about 30 s. Stop it with Ctrl+C: it deregisters from Eureka before
 exiting.
+
+## Tests
+
+```bash
+npm test       # node --test, no database and no broker needed
+```
+
+16 tests: who calls according to the Gateway headers (`identity.js`), what a RabbitMQ consumer does
+with a handled, failed or unreadable message, or when the connection drops before the
+acknowledgement (`rabbitmq.js`), the OpenAPI document compared with the routes Express really
+serves (a route added without its documentation fails the build), and the routing itself: a route
+is answered only as it is written, because the Gateway decides who may call a path and names the
+paths in lower case (`POST /api/payments/5/REFUND` must not reach the refund of MS2 and MS4).
+On a running platform, `node scripts/verify.mjs` (repository root) checks the modules end to end.
 
 ## Run a second instance (port 8096)
 
@@ -93,7 +121,12 @@ Both dashboards then show two instances: `interaction-service:8086` and
 | GET    | `/api/interactions/hello` | `{"message":"Hello from interaction-service on port 8086"}`    |
 | GET    | `/health`                 | `200 {"status":"UP"}`, or `503 {"status":"DOWN"}` if the database is unreachable |
 | GET    | `/info`                   | name, version and description from `package.json`              |
+| GET    | `/v3/api-docs`            | OpenAPI document of the service                                |
 | *      | `/api/interactions/messagerie/...` | Messagerie module, see [its README](src/modules/messagerie/README.md) |
+| *      | `/api/payments/...`       | Paiements module, see [its README](src/modules/paiements/README.md) |
+| *      | `/api/reviews/...`        | Avis module, see [its README](src/modules/avis/README.md) |
+| *      | `/api/notifications/...`  | Notifications module, see [its README](src/modules/notifications/README.md) |
+| *      | `/api/reports/...`, `/api/admin/stats` | Modération module, see [its README](src/modules/moderation/README.md) |
 
 `/health` and `/info` play the role of `/actuator/health` and `/actuator/info`; they are the
 health-check and status-page URLs sent to Eureka.
@@ -102,12 +135,13 @@ health-check and status-page URLs sent to Eureka.
 
 ```
 server.js                  starts HTTP, creates the tables, registers with Eureka, starts RabbitMQ consumers
-src/app.js                 Express app, the three routes above, module routes, error handler
+src/app.js                 Express app, the routes above, module routes, error handler
+src/openapi.js             OpenAPI document of the service
 src/config/env.js          reads .env
 src/config/db.js           Sequelize connection, creates the database
 src/config/rabbitmq.js     shared RabbitMQ connection
 src/eureka/eurekaClient.js Eureka registration
-src/services/              shared code: service discovery, HttpError
+src/services/              shared code: service discovery, HttpError, identity of the caller
 src/modules/<module>/      one folder per member
 ```
 

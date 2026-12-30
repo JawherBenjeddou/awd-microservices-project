@@ -98,6 +98,10 @@ public class AnnonceVenteServiceImpl implements AnnonceVenteService {
         BuyerProfile.check(annonce.getVendeurId());
         if (STATUTS_WORKFLOW.contains(existing.getStatut()))
             throw new RegleMetierException("Annonce réservée ou vendue");
+        // RETIREE is also what a seller chooses to pause a listing, and undoes with a PUT.
+        // The decision of the moderation is not the seller's to undo.
+        if (Boolean.TRUE.equals(existing.getRetireeParModeration()))
+            throw new RegleMetierException("Annonce retirée par la modération : elle ne peut plus être modifiée ni remise en ligne");
 		if (annonce.getStatut() != null && annonce.getStatut() != existing.getStatut()
 				&& STATUTS_WORKFLOW.contains(annonce.getStatut())) {
 			throw new RegleMetierException("Le statut " + annonce.getStatut() + " ne se modifie pas par PUT : "
