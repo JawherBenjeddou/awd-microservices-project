@@ -120,7 +120,9 @@ async function plateforme(evt, cle) {
   } else if (cle === 'ListingRemoved') {
     await notifier({ destinataire: evt.vendeurId, type: cle, evenementId: evt.eventId, ecran: 'Marché',
       titre: 'Annonce retirée par la modération',
-      message: `« ${evt.titre || `Annonce n° ${evt.listingId}`} » a été retirée du marché${evt.motif ? ` : ${evt.motif}` : ''}.` });
+      // The reason is the administrator's comment: its own final dot is not doubled.
+      message: `« ${evt.titre || `Annonce n° ${evt.listingId}`} » a été retirée du marché${
+        evt.motif ? ` : ${String(evt.motif).trim().replace(/[.!?\s]+$/, '')}` : ''}.` });
   }
 }
 
