@@ -1,0 +1,12 @@
+<component name="ProjectRunConfigurationManager">
+  <configuration default="false" name="VehicleRentalServiceApplication" type="Application" factoryName="Application">
+    <option name="MAIN_CLASS_NAME" value="com.autoworld.vehiclerental.VehicleRentalServiceApplication" />
+    <module name="vehicle-rental-service" />
+    <option name="PROGRAM_PARAMETERS" value="--server.port=8082" />
+    <option name="VM_PARAMETERS" value="-Dspring.profiles.active=intellij" />
+    <option name="WORKING_DIRECTORY" value="$MODULE_WORKING_DIR$" />
+    <method v="2">
+      <option name="Make" enabled="true" />
+    </method>
+  </configuration>
+</component>

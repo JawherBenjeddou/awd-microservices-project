@@ -60,6 +60,7 @@ console.log("Keycloak and Gateway: 401, login and 403 OK");
 for (const [route, ports] of [
   ["listings", ["8081", "8091"]],
   ["garage-services", ["8083", "8093"]],
+  ["rentals/vehicles", ["8082", "8083"]],
 ]) {
   const seen = [];
   for (let i = 0; i < 16; i++) {
@@ -142,7 +143,7 @@ if (process.argv.includes("--rental")) {
   const range = (from, to) => "&dateDebut=" + date(from) + "&dateFin=" + date(to);
   const search = (from, to) =>
     call(user, "rentals/vehicles/search?ville=tunis&categorie=SUV" + range(from, to));
-  assert.ok((await search(40, 43)).some((v) => v.id === car.id));
+  assert.ok((await search(0, 3)).some((v) => v.id === car.id));
   // MS2 -> MS5 with the token of the customer (OpenFeign through the circuit breaker).
   const seen = await call(user, carPath + "/agency");
   assert.deepEqual([seen.nom, seen.verified], ["AutoLoc Tunis", true]);
@@ -155,13 +156,15 @@ if (process.argv.includes("--rental")) {
       { vehiculeId: car.id, clientId: "999", dateDebut: date(from), dateFin: date(to) },
       expected,
     );
-  const first = await book(40, 43);
+  await book(-1, 2, 400);
+  // Starts today: MS2 hands a vehicle over from the first day of the booking only.
+  const first = await book(0, 3);
   assert.equal(first.clientId, "2", "The customer is the profile of the token");
   assert.equal(first.statut, "EN_ATTENTE_PAIEMENT");
   assert.equal(Number(first.montantTotal), 300);
   assert.ok(first.paiementId, "MS6 must have opened the payment (MS2 -> MS6)");
-  await book(41, 44, 409);
-  assert.ok(!(await search(40, 43)).some((v) => v.id === car.id), "Booked dates are not offered");
+  await book(1, 4, 409);
+  assert.ok(!(await search(0, 3)).some((v) => v.id === car.id), "Booked dates are not offered");
 
   const booking = (id) => call(user, "bookings/" + id);
   const until = async (id, statut) => {
@@ -176,12 +179,26 @@ if (process.argv.includes("--rental")) {
   assert.deepEqual([paid.statut, paid.total, paid.cautionStatut], ["COMPLETED", 800, "BLOQUEE"]);
   await until(first.id, "CONFIRMEE");
 
+  // GET details: MS2 reads the agency in MS5 and the payment in MS6.
+  const file = await call(user, "bookings/" + first.id + "/details");
+  assert.deepEqual(
+    [file.agence.nom, file.paiement.statut, file.prochaineEtape, file.avertissements],
+    ["AutoLoc Tunis", "COMPLETED", "RETIRER_LE_VEHICULE", []],
+  );
+
   const state = { kilometrage: 12000, niveauCarburant: 90 };
   await call(user, "bookings/" + first.id + "/checkin", "POST", state, 403);
   await call(admin, "bookings/" + first.id + "/checkin", "POST", state, 201);
   const running = await booking(first.id);
   assert.equal(running.statut, "EN_COURS");
   assert.ok(running.contrat.signe, "The contract is signed at check-in");
+  await call(
+    admin,
+    "bookings/" + first.id + "/checkout",
+    "POST",
+    { kilometrage: 11000, niveauCarburant: 60 },
+    400,
+  );
   await call(
     admin,
     "bookings/" + first.id + "/checkout",
@@ -199,18 +216,50 @@ if (process.argv.includes("--rental")) {
   const second = await book(50, 52);
   await call(user, "payments/" + second.paiementId + "/pay", "POST", {});
   await until(second.id, "CONFIRMEE");
+  await call(admin, "bookings/" + second.id + "/checkin", "POST", state, 409);
+  // PUT vehicle: MS5 checks the new agency, MS6 refunds the first payment and opens another one.
+  const other = await call(admin, "rentals/vehicles", "POST", vehicle(agency.id), 201);
+  const otherPath = "rentals/vehicles/" + other.id;
+  await call(admin, otherPath + "/pricing", "PUT", { ...price, prixJour: 150 });
+  const changed = await call(user, "bookings/" + second.id + "/vehicle", "PUT", { vehiculeId: other.id });
+  assert.deepEqual(
+    [changed.vehiculeId, changed.statut, Number(changed.montantTotal)],
+    [other.id, "EN_ATTENTE_PAIEMENT", 300],
+  );
+  assert.notEqual(changed.paiementId, second.paiementId);
+  assert.equal((await call(user, "payments/" + second.paiementId)).statut, "REFUNDED");
+  await call(user, "payments/" + changed.paiementId + "/pay", "POST", {});
+  await until(second.id, "CONFIRMEE");
   assert.equal((await call(user, "bookings/" + second.id, "DELETE")).statut, "ANNULEE");
-  assert.equal((await payment(second.id)).statut, "REFUNDED");
+  assert.equal((await call(user, "payments/" + changed.paiementId)).statut, "REFUNDED");
   // An unpaid booking that is cancelled can no longer be paid.
   const third = await book(60, 61);
   await call(user, "bookings/" + third.id, "DELETE");
   await call(user, "payments/" + third.paiementId + "/pay", "POST", {}, 409);
 
   assert.ok((await call(admin, "bookings")).some((b) => b.id === first.id));
-  assert.equal((await call(user, "bookings/history")).filter((b) => b.vehiculeId === car.id).length, 3);
+  assert.equal((await call(user, "bookings/history")).filter((b) => b.vehiculeId === car.id).length, 2);
+
+  // professional.verified (MS5 -> RabbitMQ -> MS2): a suspended agency leaves the search and its
+  // unpaid bookings are cancelled; everything comes back when MS5 reactivates it.
+  const unpaid = await book(70, 72);
+  const verification = "pros/" + agency.id + "/verification";
+  await call(admin, verification, "PUT", { statut: "SUSPENDU", motif: "Contrôle MS2" });
+  try {
+    await until(unpaid.id, "ANNULEE");
+    assert.ok(!(await search(80, 82)).some((v) => v.id === car.id));
+    await book(80, 82, 409);
+  } finally {
+    await call(admin, verification, "PUT", { statut: "VERIFIE" });
+  }
+  for (let i = 0; i < 30 && !(await search(80, 82)).some((v) => v.id === car.id); i++) await wait(500);
+  assert.ok((await search(80, 82)).some((v) => v.id === car.id));
+
+  await call(admin, carPath + "/permanent", "DELETE", undefined, 409);
   await call(admin, carPath, "DELETE", undefined, 204);
+  await call(admin, otherPath, "DELETE", undefined, 204);
   console.log(
-    "Rental: agency check, booking, payment, RabbitMQ confirmation, check-in/out, damage and refund OK",
+    "Rental: agency check, booking, payment, RabbitMQ confirmation, file (MS5 + MS6), vehicle change, check-in/out, damage, refund and agency suspension OK",
   );
 }
 

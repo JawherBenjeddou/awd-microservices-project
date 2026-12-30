@@ -37,11 +37,11 @@ Ces comptes sont réservés à la démonstration locale. Utiliser deux profils d
 6. Dans Profil, avec `user`, modifier son profil, ajouter un véhicule, puis créer un profil professionnel dans Espace pro et déposer un justificatif. Dans Trouver un pro, chercher autour de Tunis : la note d’Atelier Atlas tient compte de l’avis publié à l’étape 5.
 7. Avec `admin`, ouvrir Profil puis Vérifications. Ouvrir le justificatif et vérifier le dossier. Suspendre Garage du Port avec un motif : ses prestations disparaissent de l’Atelier. Le réactiver pour les retrouver.
 8. Dans Location, avec `user`, choisir une ville et des dates, puis voir les disponibilités. Ouvrir un véhicule : l’agence affichée vient de MS5. Réserver, puis payer dans Mes locations : la réservation passe à « Confirmée » dès que MS2 reçoit l’événement de paiement de MS6.
-9. Avec `admin`, ouvrir Location puis Réservations. Remettre le véhicule (état des lieux de départ, contrat signé), puis enregistrer le retour en décrivant un dommage. Avec `user`, Mes locations indique que la caution est retenue. Dans Mon parc, publier un véhicule pour AutoLoc Tunis, modifier un tarif ou bloquer une période d’entretien.
+9. Avec `admin`, ouvrir Location puis Réservations. Remettre le véhicule (état des lieux de départ, contrat signé ; possible à partir du premier jour de la réservation), puis enregistrer le retour en décrivant un dommage. Avec `user`, Mes locations indique que la caution est retenue. Dans Mon parc, publier un véhicule pour AutoLoc Tunis, modifier un tarif ou bloquer une période d’entretien.
 
 ## Vérifications
 
-Le script nécessite Node.js 20 ou plus. La première commande vérifie l’authentification, les rôles et les deux ports de chaque service répliqué. La deuxième crée des données persistantes de démonstration, dont une annonce vendue, des messages, un rendez-vous, une intervention et un avis. Elle vérifie aussi les deux réservations concurrentes du même créneau. La troisième publie un véhicule de location, le réserve, le paie, enregistre le départ et un retour avec dommage, annule une réservation payée pour vérifier le remboursement, puis retire le véhicule. La quatrième suspend puis réactive Garage du Port.
+Le script nécessite Node.js 20 ou plus. La première commande vérifie l’authentification, les rôles et les deux ports de chaque service répliqué. La deuxième crée des données persistantes de démonstration, dont une annonce vendue, des messages, un rendez-vous, une intervention et un avis. Elle vérifie aussi les deux réservations concurrentes du même créneau. La troisième publie des véhicules de location, réserve, paie, enregistre le départ et un retour avec dommage, change le véhicule d’une réservation payée, vérifie le remboursement, suspend puis réactive l’agence AutoLoc Tunis et retire les véhicules. La quatrième suspend puis réactive Garage du Port.
 
 ```sh
 node scripts/verify.mjs
@@ -53,12 +53,12 @@ node scripts/verify.mjs --suspension
 | Outil | Accès |
 |---|---|
 | Client Angular et Nginx | [localhost:4200](http://localhost:4200) |
-| Gateway et Swagger MS1/MS2/MS3/MS5 | [localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html) |
+| Gateway et Swagger MS1/MS2/MS3/MS5 et paiements de MS6 | [localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html) |
 | Eureka, deux registres répliqués | [peer 1](http://localhost:8761) · [peer 2](http://localhost:8762) |
 | RabbitMQ | [localhost:15672](http://localhost:15672) · `autoworld` / `awd-demo` |
 | Keycloak, console du realm master | [localhost:8180](http://localhost:8180) · `admin` / `awd-demo` |
 
-Spring Cloud Gateway utilise Eureka et Round Robin par défaut. Examiner `X-Instance-Port` dans les réponses aux appels successifs sur `/api/listings` (8081 et 8091) et `/api/garage-services` (8083 et 8093). Pour tester la sélection aléatoire, placer `GATEWAY_PROFILE=random` et `REPAIR_RANDOM=true` dans le fichier local `.env`, puis exécuter `docker compose up -d --no-build gateway`. Supprimer ces deux réglages et relancer la même commande pour revenir au mode par défaut.
+Spring Cloud Gateway utilise Eureka et un algorithme par service. Examiner `X-Instance-Port` dans les réponses aux appels successifs : Random sur `/api/rentals/vehicles` (8082 et 8083), Weighted sur `/api/listings` (3 réponses de 8081 pour 1 de 8091) et Round Robin, la valeur par défaut, sur `/api/garage-services` (8083 et 8093). Un circuit breaker protège la route de MS2 (`/fallback/ms`, état sur `/actuator/circuitbreakers`). Le guide de validation de MS2 est dans [VALIDATION-MS2.md](Documentation/VALIDATION-MS2.md). Pour tester aussi Random sur MS1 et MS3, placer `GATEWAY_PROFILE=random` et `REPAIR_RANDOM=true` dans le fichier local `.env`, puis exécuter `docker compose up -d --no-build gateway`. Supprimer ces deux réglages et relancer la même commande pour revenir au mode par défaut.
 
 ## Architecture déployée
 

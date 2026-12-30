@@ -83,8 +83,8 @@ class SoloTestProfileTests {
 		Map<String, Object> bookingRequest = Map.of(
 				"vehiculeId", vehicleId,
 				"clientId", "solo-test-client",
-				"dateDebut", LocalDate.now().plusDays(10).toString(),
-				"dateFin", LocalDate.now().plusDays(12).toString());
+				"dateDebut", LocalDate.now().toString(),
+				"dateFin", LocalDate.now().plusDays(2).toString());
 		HttpResponse<String> bookingResponse = request("POST", "/api/bookings", bookingRequest);
 		assertEquals(201, bookingResponse.statusCode());
 		Map<String, Object> booking = readMap(bookingResponse);

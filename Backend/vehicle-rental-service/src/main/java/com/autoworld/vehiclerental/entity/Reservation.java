@@ -99,6 +99,15 @@ public class Reservation {
 		statut = StatutReservation.CONFIRMEE;
 	}
 
+	/** Autre vehicule aux memes dates : le nouveau montant est a payer, la reservation redevient en attente. */
+	public void changerVehicule(VehiculeLocation nouveau, BigDecimal nouveauMontant) {
+		vehicule = nouveau;
+		montantTotal = nouveauMontant;
+		paiementId = null;
+		paiementComplete = false;
+		statut = StatutReservation.EN_ATTENTE_PAIEMENT;
+	}
+
 	public void annuler() {
 		if (statut != StatutReservation.EN_ATTENTE_PAIEMENT && statut != StatutReservation.CONFIRMEE) {
 			throw new IllegalStateException("Seule une réservation en attente ou confirmée peut être annulée");

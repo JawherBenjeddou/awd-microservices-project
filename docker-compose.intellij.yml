@@ -1,0 +1,28 @@
+# MS2 lance depuis IntelliJ (8082 et 8083), tout le reste dans Docker :
+#   docker compose -f docker-compose.yml -f docker-compose.intellij.yml up -d --build --wait --wait-timeout 900
+# Les deux configurations IntelliJ de MS2 utilisent le profil Spring "intellij".
+services:
+  # Remplaces par les deux instances IntelliJ
+  rental:
+    profiles: [ms2-docker]
+  rental2:
+    profiles: [ms2-docker]
+
+  # Ports ouverts sur la machine pour MS2
+  rental-db:
+    ports: ["127.0.0.1:3307:3306"]
+  rabbitmq:
+    ports: ["127.0.0.1:5672:5672"]
+  profiles:
+    ports: ["127.0.0.1:8085:8085"]
+  interactions:
+    ports: ["127.0.0.1:8086:8086"]
+    extra_hosts: ["host.docker.internal:host-gateway"]
+
+  gateway:
+    extra_hosts: ["host.docker.internal:host-gateway"]
+    depends_on: !override
+      sales2: { condition: service_healthy }
+      repair2: { condition: service_healthy }
+      rental-db: { condition: service_healthy }
+      keycloak: { condition: service_healthy, restart: true }

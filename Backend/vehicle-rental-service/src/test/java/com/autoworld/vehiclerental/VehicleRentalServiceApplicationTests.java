@@ -61,8 +61,8 @@ class VehicleRentalServiceApplicationTests {
 		mockMvc.perform(post("/api/bookings")
 				.contentType(MediaType.APPLICATION_JSON)
 				.content("""
-						{"vehiculeId":999999,"clientId":"client-test","dateDebut":"2026-12-01","dateFin":"2026-12-03"}
-						"""))
+						{"vehiculeId":999999,"clientId":"client-test","dateDebut":"%s","dateFin":"%s"}
+						""".formatted(java.time.LocalDate.now(), java.time.LocalDate.now().plusDays(2))))
 				.andExpect(status().isNotFound())
 				.andExpect(jsonPath("$.status", is(404)))
 				.andExpect(jsonPath("$.path", is("/api/bookings")));

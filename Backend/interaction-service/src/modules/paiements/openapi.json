@@ -1,0 +1,334 @@
+{
+  "openapi": "3.0.3",
+  "info": {
+    "title": "MS6 - Paiements",
+    "version": "1.0.0",
+    "description": "Module Paiements de interaction-service (Node.js / Express), utilisé par MS2 - Location."
+  },
+  "servers": [
+    {
+      "url": "/"
+    }
+  ],
+  "security": [
+    {
+      "bearerAuth": []
+    }
+  ],
+  "paths": {
+    "/api/payments": {
+      "get": {
+        "tags": [
+          "Paiements"
+        ],
+        "summary": "Paiements du client connecté",
+        "responses": {
+          "200": {
+            "description": "Paiements, du plus récent au plus ancien",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/Paiement"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Jeton absent"
+          },
+          "403": {
+            "description": "Compte sans profil"
+          }
+        }
+      },
+      "post": {
+        "tags": [
+          "Paiements"
+        ],
+        "summary": "Ouvrir un paiement (réservé à MS2)",
+        "description": "La Gateway bloque cet appel (403) : seul MS2 l’utilise, directement, avec OpenFeign.",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OuverturePaiement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paiement déjà ouvert pour cette réservation",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paiementId": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "201": {
+            "description": "Paiement ouvert",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paiementId": {
+                      "type": "integer"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Données invalides"
+          },
+          "403": {
+            "description": "Refusé par la Gateway"
+          }
+        }
+      }
+    },
+    "/api/payments/{id}": {
+      "get": {
+        "tags": [
+          "Paiements"
+        ],
+        "summary": "Consulter un paiement",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paiement",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paiement"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Paiement d'un autre client"
+          },
+          "404": {
+            "description": "Paiement introuvable"
+          }
+        }
+      }
+    },
+    "/api/payments/{id}/pay": {
+      "post": {
+        "tags": [
+          "Paiements"
+        ],
+        "summary": "Payer une réservation (publie payment.completed)",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MoyenPaiement"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Paiement accepté",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Paiement"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Paiement d'un autre client"
+          },
+          "404": {
+            "description": "Paiement introuvable"
+          },
+          "409": {
+            "description": "La réservation n'attend plus de paiement"
+          },
+          "503": {
+            "description": "MS2 indisponible : paiement non débité"
+          }
+        }
+      }
+    },
+    "/api/payments/{id}/refund": {
+      "post": {
+        "tags": [
+          "Paiements"
+        ],
+        "summary": "Rembourser ou annuler un paiement (réservé à MS2)",
+        "description": "La Gateway bloque cet appel (403) : seul MS2 l’utilise, directement, avec OpenFeign.",
+        "parameters": [
+          {
+            "name": "id",
+            "in": "path",
+            "required": true,
+            "schema": {
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Paiement remboursé ou annulé",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "paiementId": {
+                      "type": "integer"
+                    },
+                    "statut": {
+                      "type": "string"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Refusé par la Gateway"
+          },
+          "404": {
+            "description": "Paiement introuvable"
+          }
+        }
+      }
+    }
+  },
+  "components": {
+    "securitySchemes": {
+      "bearerAuth": {
+        "type": "http",
+        "scheme": "bearer",
+        "bearerFormat": "JWT"
+      }
+    },
+    "schemas": {
+      "Paiement": {
+        "type": "object",
+        "properties": {
+          "paiementId": {
+            "type": "integer"
+          },
+          "reservationId": {
+            "type": "integer"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "montantLocation": {
+            "type": "number"
+          },
+          "caution": {
+            "type": "number"
+          },
+          "total": {
+            "type": "number"
+          },
+          "statut": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "COMPLETED",
+              "REFUNDED",
+              "CANCELLED"
+            ]
+          },
+          "cautionStatut": {
+            "type": "string",
+            "enum": [
+              "NON_BLOQUEE",
+              "BLOQUEE",
+              "RETENUE",
+              "LIBEREE"
+            ]
+          },
+          "motifRetenue": {
+            "type": "string"
+          },
+          "methode": {
+            "type": "string"
+          },
+          "reference": {
+            "type": "string"
+          }
+        }
+      },
+      "OuverturePaiement": {
+        "type": "object",
+        "required": [
+          "reservationId",
+          "clientId",
+          "montantLocation"
+        ],
+        "properties": {
+          "reservationId": {
+            "type": "integer"
+          },
+          "clientId": {
+            "type": "string"
+          },
+          "montantLocation": {
+            "type": "number"
+          },
+          "caution": {
+            "type": "number"
+          },
+          "description": {
+            "type": "string"
+          }
+        }
+      },
+      "MoyenPaiement": {
+        "type": "object",
+        "properties": {
+          "methode": {
+            "type": "string",
+            "enum": [
+              "CARTE",
+              "E_DINAR",
+              "VIREMENT"
+            ]
+          }
+        }
+      }
+    }
+  }
+}

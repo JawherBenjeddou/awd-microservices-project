@@ -18,6 +18,7 @@ import com.autoworld.vehiclerental.entity.VehiculeLocation;
 import com.autoworld.vehiclerental.exception.ResourceNotFoundException;
 import com.autoworld.vehiclerental.exception.ServiceUnavailableException;
 import com.autoworld.vehiclerental.repository.IndisponibiliteRepository;
+import com.autoworld.vehiclerental.repository.ReservationRepository;
 import com.autoworld.vehiclerental.repository.VehiculeLocationRepository;
 
 /** Logique de GET /api/rentals/vehicles/{id}/agency (le client MS5 est simule ici, l'appel reel est teste ailleurs). */
@@ -32,7 +33,8 @@ class VehiculeLocationAgenceTests {
 		vehiculeRepository = mock(VehiculeLocationRepository.class);
 		profilesClient = mock(ProfilesClient.class);
 		service = new VehiculeLocationService(vehiculeRepository, profilesClient,
-				mock(VerificationAgenceService.class), mock(IndisponibiliteRepository.class));
+				mock(VerificationAgenceService.class), mock(IndisponibiliteRepository.class),
+				mock(ReservationRepository.class));
 	}
 
 	@Test

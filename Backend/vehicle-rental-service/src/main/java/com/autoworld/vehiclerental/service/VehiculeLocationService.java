@@ -17,6 +17,7 @@ import com.autoworld.vehiclerental.exception.ForbiddenOperationException;
 import com.autoworld.vehiclerental.exception.ResourceNotFoundException;
 import com.autoworld.vehiclerental.exception.ServiceUnavailableException;
 import com.autoworld.vehiclerental.repository.IndisponibiliteRepository;
+import com.autoworld.vehiclerental.repository.ReservationRepository;
 import com.autoworld.vehiclerental.repository.VehiculeLocationRepository;
 
 @Service
@@ -26,14 +27,16 @@ public class VehiculeLocationService {
 	private final ProfilesClient profilesClient;
 	private final VerificationAgenceService verificationAgenceService;
 	private final IndisponibiliteRepository indisponibiliteRepository;
+	private final ReservationRepository reservationRepository;
 
 	public VehiculeLocationService(VehiculeLocationRepository vehiculeRepository, ProfilesClient profilesClient,
 			VerificationAgenceService verificationAgenceService,
-			IndisponibiliteRepository indisponibiliteRepository) {
+			IndisponibiliteRepository indisponibiliteRepository, ReservationRepository reservationRepository) {
 		this.vehiculeRepository = vehiculeRepository;
 		this.profilesClient = profilesClient;
 		this.verificationAgenceService = verificationAgenceService;
 		this.indisponibiliteRepository = indisponibiliteRepository;
+		this.reservationRepository = reservationRepository;
 	}
 
 	@Transactional
@@ -60,11 +63,15 @@ public class VehiculeLocationService {
 		if (debut == null || fin == null || !fin.isAfter(debut)) {
 			throw new IllegalArgumentException("La date de fin doit être postérieure à la date de début");
 		}
+		if (debut.isBefore(LocalDate.now())) {
+			throw new IllegalArgumentException("La date de début ne peut pas être dans le passé");
+		}
+		var suspendues = verificationAgenceService.agencesSuspendues();
 		List<VehiculeLocation> candidats = categorie == null
 				? vehiculeRepository.findByActifTrueAndVilleIgnoreCase(ville)
 				: vehiculeRepository.findByActifTrueAndVilleIgnoreCaseAndCategorie(ville, categorie);
 		return candidats.stream()
-				.filter(v -> v.getTarif() != null && v.estDisponible(debut, fin))
+				.filter(v -> v.getTarif() != null && !suspendues.contains(v.getAgenceId()) && v.estDisponible(debut, fin))
 				.toList();
 	}
 
@@ -113,6 +120,9 @@ public class VehiculeLocationService {
 	@Transactional
 	public VehiculeLocation reactiver(Long id) {
 		VehiculeLocation vehicule = trouver(id);
+		if (verificationAgenceService.estSuspendue(vehicule.getAgenceId())) {
+			throw new ConflictException("L'agence est suspendue : le véhicule ne peut pas être remis en location");
+		}
 		vehicule.setActif(true);
 		return vehiculeRepository.save(vehicule);
 	}
@@ -120,6 +130,10 @@ public class VehiculeLocationService {
 	@Transactional
 	public void supprimerDefinitivement(Long id) {
 		VehiculeLocation vehicule = trouver(id);
+		// La suppression emporterait l'historique, les contrats et des reservations payees non remboursees
+		if (reservationRepository.existsByVehiculeId(id)) {
+			throw new ConflictException("Ce véhicule a des réservations : désactivez-le au lieu de le supprimer");
+		}
 		vehiculeRepository.delete(vehicule);
 	}
 

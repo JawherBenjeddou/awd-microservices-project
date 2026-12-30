@@ -27,7 +27,8 @@ public class IdentityFilter implements GlobalFilter {
         }
         exchange.getResponse().beforeCommit(() -> {
             URI target = exchange.getAttribute(ServerWebExchangeUtils.GATEWAY_REQUEST_URL_ATTR);
-            if (target != null && path.startsWith("/api/")) {
+            // Port -1 : reponse de repli du circuit breaker, aucune instance n'a repondu
+            if (target != null && target.getPort() > 0 && path.startsWith("/api/")) {
                 exchange.getResponse().getHeaders().set("X-Instance-Port", String.valueOf(target.getPort()));
             }
             return Mono.empty();

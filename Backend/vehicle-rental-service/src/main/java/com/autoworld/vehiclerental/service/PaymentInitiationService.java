@@ -52,6 +52,19 @@ public class PaymentInitiationService {
 		}
 	}
 
+	/**
+	 * Cloture le paiement ouvert dans MS6, regle ou non : MS6 le rembourse s'il est paye, l'annule sinon.
+	 * Leve ServiceUnavailableException si MS6 est injoignable ou ne confirme pas.
+	 */
+	public void cloturer(Reservation reservation) {
+		if (reservation.getPaiementId() == null) {
+			return;
+		}
+		if (paymentsClient.rembourser(reservation.getPaiementId()) == null) {
+			throw new ServiceUnavailableException("MS6 n'a pas confirmé la clôture du paiement");
+		}
+	}
+
 	/** Statut d'un paiement aupres de MS6 (ServiceUnavailableException si indisponible). */
 	public PaymentStatusResponse consulterStatut(Long paiementId) {
 		return paymentsClient.statut(paiementId);

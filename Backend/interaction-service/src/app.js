@@ -11,6 +11,8 @@ app.use(cors());
 app.use(express.json());
 app.use('/api/reviews', require('./modules/avis/reviews'));
 app.use('/api/payments', require('./modules/paiements/payments').router);
+// OpenAPI document of the Paiements module, shown in the Swagger portal of the Gateway.
+app.get('/v3/api-docs', (req, res) => res.json(require('./modules/paiements/openapi.json')));
 
 // Shows which instance answered (useful with 2 instances behind the gateway).
 app.get('/api/interactions/hello', (req, res) => {

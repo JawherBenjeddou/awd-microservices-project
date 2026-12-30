@@ -19,7 +19,9 @@ import io.swagger.v3.oas.annotations.responses.ApiResponse;
 import io.swagger.v3.oas.annotations.responses.ApiResponses;
 import io.swagger.v3.oas.annotations.tags.Tag;
 
+import com.autoworld.vehiclerental.dto.ChangementVehiculeRequest;
 import com.autoworld.vehiclerental.dto.DecisionRequest;
+import com.autoworld.vehiclerental.dto.DossierLocationResponse;
 import com.autoworld.vehiclerental.dto.EtatDesLieuxRequest;
 import com.autoworld.vehiclerental.dto.EtatDesLieuxResponse;
 import com.autoworld.vehiclerental.dto.ReservationRequest;
@@ -30,7 +32,9 @@ import com.autoworld.vehiclerental.exception.ForbiddenOperationException;
 import com.autoworld.vehiclerental.mapper.LocationMapper;
 import com.autoworld.vehiclerental.security.AgenceAccess;
 import com.autoworld.vehiclerental.security.CurrentUser;
+import com.autoworld.vehiclerental.service.DossierLocationService;
 import com.autoworld.vehiclerental.service.ReservationService;
+import com.autoworld.vehiclerental.service.VehiculeLocationService;
 
 import jakarta.validation.Valid;
 
@@ -44,11 +48,16 @@ public class ReservationController {
 	private final ReservationService service;
 	private final LocationMapper mapper;
 	private final AgenceAccess agenceAccess;
+	private final DossierLocationService dossierService;
+	private final VehiculeLocationService vehiculeService;
 
-	public ReservationController(ReservationService service, LocationMapper mapper, AgenceAccess agenceAccess) {
+	public ReservationController(ReservationService service, LocationMapper mapper, AgenceAccess agenceAccess,
+			DossierLocationService dossierService, VehiculeLocationService vehiculeService) {
 		this.service = service;
 		this.mapper = mapper;
 		this.agenceAccess = agenceAccess;
+		this.dossierService = dossierService;
+		this.vehiculeService = vehiculeService;
 	}
 
 	/** Lire ou annuler une reservation : son client, l'agence du vehicule ou un administrateur. */
@@ -168,6 +177,40 @@ public class ReservationController {
 		Reservation reservation = service.obtenir(id);
 		verifierAcces(reservation);
 		return mapper.versReponse(reservation);
+	}
+
+	@GetMapping("/{id}/details")
+	@Operation(summary = "Dossier complet : réservation, agence (MS5) et paiement (MS6)",
+			description = "Deux appels OpenFeign. Un service arrêté laisse son champ vide, avec un avertissement.")
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "Dossier, avec la prochaine étape du client"),
+			@ApiResponse(responseCode = "403", description = "Réservation d'un autre client", content = @Content),
+			@ApiResponse(responseCode = "404", description = "Réservation introuvable", content = @Content)
+	})
+	public DossierLocationResponse dossier(@PathVariable Long id) {
+		verifierAcces(service.obtenir(id));
+		return dossierService.consulter(id);
+	}
+
+	@PutMapping("/{id}/vehicle")
+	@Operation(summary = "Changer de véhicule avant le départ (MS5 vérifie l'agence, MS6 refait le paiement)",
+			description = "Mêmes dates. L'ancien paiement est remboursé ou annulé, le nouveau montant est à payer.")
+	@ApiResponses({
+			@ApiResponse(responseCode = "200", description = "Véhicule changé, réservation en attente de paiement"),
+			@ApiResponse(responseCode = "404", description = "Réservation ou véhicule introuvable", content = @Content),
+			@ApiResponse(responseCode = "409", description = "Location commencée, véhicule indisponible ou agence non vérifiée", content = @Content),
+			@ApiResponse(responseCode = "503", description = "MS5 ou MS6 indisponible : rien n'est modifié", content = @Content)
+	})
+	public ReservationResponse changerVehicule(@PathVariable Long id,
+			@Valid @RequestBody ChangementVehiculeRequest request) {
+		Reservation reservation = service.obtenir(id);
+		verifierAcces(reservation);
+		// Une agence ne propose que son propre parc ; le client choisit parmi toutes les agences verifiees
+		if (CurrentUser.gestionnaire() && !CurrentUser.admin()
+				&& !CurrentUser.clientId().equals(reservation.getClientId())) {
+			agenceAccess.verifier(vehiculeService.obtenir(request.vehiculeId()).getAgenceId());
+		}
+		return mapper.versReponse(dossierService.changerVehicule(id, request.vehiculeId()));
 	}
 
 	@DeleteMapping("/{id}")

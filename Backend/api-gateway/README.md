@@ -100,6 +100,10 @@ logging.level.reactor.netty.http.client=DEBUG
 For each request the console then shows the matched route and, on the line that contains
 `Handler is being applied`, the instance that was chosen.
 
+> On `master`, one algorithm per service is always active: Random for MS2 and Weighted for MS1
+> (`ServiceLoadBalancers`). MS3 keeps the default Round Robin. The measures below were taken on MS1
+> before Weighted was added.
+
 ### Question 2.b — default algorithm: Round Robin
 
 With two instances of MS1 (8081 and 8091) and no load-balancer configuration, 10 requests to

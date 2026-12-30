@@ -43,6 +43,12 @@ public interface ReservationRepository extends JpaRepository<Reservation, Long> 
 			@Param("debut") LocalDate debut, @Param("fin") LocalDate fin,
 			@Param("statuts") Collection<StatutReservation> statuts);
 
+	boolean existsByVehiculeId(Long vehiculeId);
+
+	/** Suspension d'une agence : ses reservations non payees sont annulees. */
+	@EntityGraph(attributePaths = {"vehicule"})
+	List<Reservation> findByVehiculeAgenceIdAndStatut(Long agenceId, StatutReservation statut);
+
 	/** Relance planifiee des paiements, hors transaction : le vehicule et son tarif sont charges. */
 	@EntityGraph(attributePaths = {"vehicule", "vehicule.tarif"})
 	List<Reservation> findByPaiementIdIsNullAndStatut(StatutReservation statut);
