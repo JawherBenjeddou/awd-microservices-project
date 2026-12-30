@@ -7,6 +7,7 @@ import org.springframework.amqp.core.MessageDeliveryMode;
 import org.springframework.amqp.core.MessageProperties;
 import org.springframework.amqp.rabbit.connection.CorrelationData;
 import org.springframework.amqp.rabbit.core.RabbitTemplate;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,10 +19,17 @@ import org.springframework.transaction.annotation.Transactional;
 public class OutboxPublisher {
     private final OutboxRepository outbox;
     private final RabbitTemplate rabbit;
+    private final String userId;
+    private final String appId;
 
-    public OutboxPublisher(OutboxRepository outbox, RabbitTemplate rabbit) {
+    /** Le broker refuse un user-id différent du compte connecté : c'est celui de la configuration. */
+    public OutboxPublisher(OutboxRepository outbox, RabbitTemplate rabbit,
+            @Value("${spring.rabbitmq.username}") String userId,
+            @Value("${spring.application.name}") String appId) {
         this.outbox = outbox;
         this.rabbit = rabbit;
+        this.userId = userId;
+        this.appId = appId;
     }
 
     @Scheduled(fixedDelayString = "${autoworld.messaging.poll-ms:2000}")
@@ -32,8 +40,8 @@ public class OutboxPublisher {
             properties.setContentType(MessageProperties.CONTENT_TYPE_JSON);
             properties.setDeliveryMode(MessageDeliveryMode.PERSISTENT);
             properties.setMessageId(event.eventId());
-            properties.setUserId("ms4-parts");
-            properties.setAppId("parts-service");
+            properties.setUserId(userId);
+            properties.setAppId(appId);
             var correlation = new CorrelationData(event.eventId());
             rabbit.send(PartsEvents.EXCHANGE, event.routingKey(),
                     new Message(event.payload().getBytes(StandardCharsets.UTF_8), properties), correlation);

@@ -1,6 +1,8 @@
 package com.autoworld.spareparts.orders;
 
 import java.math.BigDecimal;
+import java.time.Instant;
+import java.util.Comparator;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -21,6 +23,7 @@ import com.autoworld.spareparts.repository.CommandePiecesRepository;
 import com.autoworld.spareparts.repository.OffrePieceRepository;
 import com.autoworld.spareparts.events.PartsEvents;
 import com.autoworld.spareparts.catalogue.CatalogueService;
+import com.autoworld.spareparts.integration.Payments;
 import com.autoworld.spareparts.integration.VehicleProviders;
 import java.util.UUID;
 
@@ -35,16 +38,24 @@ public class CommandePiecesService {
     private final PartsEvents events;
     private final CatalogueService catalogue;
     private final VehicleProviders providers;
+    private final Payments payments;
 
     public CommandePiecesService(CommandePiecesRepository commandes, OffrePieceRepository offres,
-            PartsEvents events, CatalogueService catalogue, VehicleProviders providers) {
+            PartsEvents events, CatalogueService catalogue, VehicleProviders providers, Payments payments) {
         this.commandes = commandes;
         this.offres = offres;
         this.events = events;
         this.catalogue = catalogue;
         this.providers = providers;
+        this.payments = payments;
     }
 
+    /**
+     * Enregistre la commande en attente de paiement et ouvre son paiement dans MS6. Aucun stock n'est
+     * réservé : il est retiré quand MS6 publie PaymentCompleted. Si MS6 ne répond pas, la transaction
+     * est annulée et rien n'est écrit.
+     */
+    @Transactional
     public CommandeVue commander(NouvelleCommande demande) {
         Map<Long, Long> quantites = new HashMap<>();
         demande.lignes().forEach(ligne -> quantites.merge(ligne.offreId(), ligne.quantite().longValue(), Long::sum));
@@ -63,11 +74,17 @@ public class CommandePiecesService {
         if (total.compareTo(MONTANT_MAXIMAL) > 0) {
             throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "Montant de commande trop élevé.");
         }
-        // Le contrat MS6 manque. La validation est en lecture seule et ne réserve aucun stock.
-        throw new ResponseStatusException(HttpStatus.SERVICE_UNAVAILABLE,
-                "L’initiation du paiement MS6 est indisponible dans cette validation.");
+        CommandePieces commande = new CommandePieces(demande.acheteurId(), Instant.now(), total, null,
+                StatutCommande.EN_ATTENTE_PAIEMENT);
+        // Chaque quantité est bornée par le stock de son offre, un entier.
+        disponibles.stream().sorted(Comparator.comparing(OffrePiece::id))
+                .forEach(offre -> commande.ajouterLigne(offre, Math.toIntExact(quantites.get(offre.id()))));
+        commandes.saveAndFlush(commande);
+        commande.rattacherPaiement(payments.ouvrir(commande.id(), commande.acheteurId(), commande.total()));
+        return vue(commande);
     }
 
+    @Transactional
     public CommandeVue commanderPourReparation(UUID repairRequestId, NouvelleCommande demande) {
         var vehicle = providers.repairRequest(repairRequestId);
         for (var ligne : demande.lignes()) {
@@ -78,10 +95,51 @@ public class CommandePiecesService {
         return commander(demande);
     }
 
+    /** Acheteur d'une commande, lu par le contrôle d'accès. Absent : null, l'appel répondra 404 ou 403. */
+    public Long acheteurDe(long id) {
+        return commandes.findById(id).map(CommandePieces::acheteurId).orElse(null);
+    }
+
+    /** Lu par l'acheteur, et par MS6 avant de débiter : la commande attend-elle encore son paiement ? */
+    public CommandeVue detail(long id) {
+        return vue(commandes.findById(id).orElseThrow(CommandePiecesService::introuvable));
+    }
+
+    public List<CommandeVue> toutes(StatutCommande statut) {
+        var liste = statut == null ? commandes.findAllByOrderByDateCommandeDescIdDesc()
+                : commandes.findByStatutOrderByDateCommandeDescIdDesc(statut);
+        return liste.stream().map(CommandePiecesService::vue).toList();
+    }
+
+    /** Annule une commande non payée et ferme son paiement dans MS6. */
+    @Transactional
+    public CommandeVue annuler(long id) {
+        CommandePieces commande = commandes.trouverPourExpedition(id).orElseThrow(CommandePiecesService::introuvable);
+        if (commande.statut() != StatutCommande.EN_ATTENTE_PAIEMENT) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT,
+                    "Seule une commande en attente de paiement peut être annulée.");
+        }
+        commande.annuler();
+        if (commande.paiementId() != null) {
+            payments.cloturer(commande.paiementId());
+        }
+        return vue(commande);
+    }
+
+    /** L'acheteur confirme la réception du colis. */
+    @Transactional
+    public CommandeVue recevoir(long id) {
+        CommandePieces commande = commandes.trouverPourExpedition(id).orElseThrow(CommandePiecesService::introuvable);
+        if (commande.statut() != StatutCommande.EXPEDIEE) {
+            throw new ResponseStatusException(HttpStatus.CONFLICT, "Seule une commande expédiée peut être reçue.");
+        }
+        commande.livrer();
+        return vue(commande);
+    }
+
     @Transactional
     public CommandeVue expedier(long id, DemandeExpedition demande) {
-        CommandePieces commande = commandes.trouverPourExpedition(id).orElseThrow(() ->
-                new ResponseStatusException(HttpStatus.NOT_FOUND, "Commande introuvable."));
+        CommandePieces commande = commandes.trouverPourExpedition(id).orElseThrow(CommandePiecesService::introuvable);
         if (commande.statut() != StatutCommande.PAYEE || commande.paiementId() == null) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Seule une commande payée peut être expédiée.");
         }
@@ -95,9 +153,14 @@ public class CommandePiecesService {
                 .stream().map(CommandePiecesService::vue).toList();
     }
 
+    private static ResponseStatusException introuvable() {
+        return new ResponseStatusException(HttpStatus.NOT_FOUND, "Commande introuvable.");
+    }
+
     private static CommandeVue vue(CommandePieces commande) {
         List<LigneVue> lignes = commande.lignes().stream()
-                .map(ligne -> new LigneVue(ligne.offre().id(), ligne.quantite(), ligne.prixUnitaire()))
+                .map(ligne -> new LigneVue(ligne.offre().id(), ligne.quantite(), ligne.prixUnitaire(),
+                        ligne.offre().piece().id(), ligne.offre().piece().reference(), ligne.offre().piece().nom()))
                 .toList();
         Expedition expedition = commande.expedition();
         ExpeditionVue envoi = expedition == null ? null : new ExpeditionVue(expedition.transporteur(),

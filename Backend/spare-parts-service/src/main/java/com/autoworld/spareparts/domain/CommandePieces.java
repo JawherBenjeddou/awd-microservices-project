@@ -104,6 +104,28 @@ public class CommandePieces {
         statut = StatutCommande.EXPEDIEE;
     }
 
+    /** MS6 a ouvert le paiement : la commande attend son règlement. */
+    public void rattacherPaiement(long idPaiement) {
+        if (statut != StatutCommande.EN_ATTENTE_PAIEMENT || paiementId != null || idPaiement <= 0) {
+            throw new IllegalStateException("Paiement déjà rattaché ou commande close.");
+        }
+        paiementId = idPaiement;
+    }
+
+    public void annuler() {
+        if (statut != StatutCommande.EN_ATTENTE_PAIEMENT) {
+            throw new IllegalStateException("Seule une commande en attente de paiement peut être annulée.");
+        }
+        statut = StatutCommande.ANNULEE;
+    }
+
+    public void livrer() {
+        if (statut != StatutCommande.EXPEDIEE) {
+            throw new IllegalStateException("Seule une commande expédiée peut être reçue.");
+        }
+        statut = StatutCommande.LIVREE;
+    }
+
     public void confirmerPaiement(long idPaiement) {
         if (statut != StatutCommande.EN_ATTENTE_PAIEMENT || idPaiement <= 0
                 || (paiementId != null && paiementId != idPaiement)) {

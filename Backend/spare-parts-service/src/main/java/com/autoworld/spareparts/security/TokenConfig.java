@@ -33,6 +33,17 @@ public class TokenConfig {
         return converter;
     }
 
+    private static final String CLIENT = "autoworld-client";
+
+    /**
+     * Le realm partagé n'ajoute pas de claim « aud » : le client autorisé figure dans « azp ».
+     * L'un des deux doit désigner le client AutoWorld.
+     */
+    public static boolean issuedForClient(Jwt jwt) {
+        return jwt.getAudience() != null && jwt.getAudience().contains(CLIENT)
+                || CLIENT.equals(jwt.getClaimAsString("azp"));
+    }
+
     @Bean
     public JwtDecoder decoder(
             @Value("${spring.security.oauth2.resourceserver.jwt.issuer-uri}") String issuer,
@@ -41,7 +52,7 @@ public class TokenConfig {
         decoder.setJwtValidator(new DelegatingOAuth2TokenValidator<Jwt>(
                 new JwtTimestampValidator(Duration.ofSeconds(2)), new JwtIssuerValidator(issuer),
                 jwt -> jwt.getExpiresAt() != null && jwt.getSubject() != null && !jwt.getSubject().isBlank()
-                        && jwt.getAudience() != null && jwt.getAudience().contains("autoworld-client")
+                        && issuedForClient(jwt)
                         && "Bearer".equals(jwt.getClaimAsString("typ"))
                         ? OAuth2TokenValidatorResult.success()
                         : OAuth2TokenValidatorResult.failure(new OAuth2Error("invalid_token"))));

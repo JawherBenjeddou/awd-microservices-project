@@ -28,7 +28,8 @@ public final class OrderDtos {
             @NotBlank @Size(max = 100) String numeroSuivi,
             @NotNull @FutureOrPresent LocalDate livraisonPrevue) {}
 
-    public record LigneVue(long offreId, int quantite, BigDecimal prixUnitaire) {}
+    public record LigneVue(long offreId, int quantite, BigDecimal prixUnitaire, long pieceId, String reference,
+                           String nom) {}
 
     public record ExpeditionVue(String transporteur, String numeroSuivi, Instant dateExpedition,
                                 LocalDate livraisonPrevue) {}

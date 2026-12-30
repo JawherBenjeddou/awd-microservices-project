@@ -14,7 +14,11 @@ import com.autoworld.spareparts.integration.SalesVehicleClient;
 @io.swagger.v3.oas.annotations.security.SecurityScheme(name = "BearerJWT", type = io.swagger.v3.oas.annotations.enums.SecuritySchemeType.HTTP, scheme = "bearer", bearerFormat = "JWT")
 @OpenAPIDefinition(
         security = @io.swagger.v3.oas.annotations.security.SecurityRequirement(name = "BearerJWT"),
-        info = @Info(title = "AutoWorld MS4 - Pièces détachées", version = "1.0.0"),
+        info = @Info(title = "AutoWorld MS4 - Pièces détachées", version = "1.0.0", description = """
+                API REST du microservice MS4 : catalogue de pièces, compatibilités, offres des vendeurs,
+                commandes payées par MS6 et expéditions. Contrat de stock et de prix lu par MS3.
+                Authorize : coller un jeton d'accès Keycloak du realm autoworld.
+                Equipe : Aziz BARHOUMI."""),
         servers = @Server(url = "/", description = "Origine de la documentation"))
 @EnableDiscoveryClient
 @EnableFeignClients

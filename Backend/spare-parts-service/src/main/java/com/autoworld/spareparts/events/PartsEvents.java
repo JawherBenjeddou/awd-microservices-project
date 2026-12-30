@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 import com.autoworld.spareparts.domain.CommandePieces;
 import com.autoworld.spareparts.domain.StatutCommande;
+import com.autoworld.spareparts.integration.Payments;
 import com.autoworld.spareparts.repository.CommandePiecesRepository;
 import com.autoworld.spareparts.repository.OffrePieceRepository;
 
@@ -26,9 +27,11 @@ public class PartsEvents {
     private final OffrePieceRepository offres;
     private final ListingRegistry listings;
     private final EntityManager entities;
+    private final Payments payments;
 
     public PartsEvents(OutboxRepository outbox, ObjectMapper json, CommandePiecesRepository commandes,
-            OffrePieceRepository offres, ListingRegistry listings, EntityManager entities) {
+            OffrePieceRepository offres, ListingRegistry listings, EntityManager entities, Payments payments) {
+        this.payments = payments;
         this.outbox = outbox;
         this.json = json;
         this.commandes = commandes;
@@ -80,8 +83,32 @@ public class PartsEvents {
         if (verrouillees.size() != quantites.size()) {
             throw new IllegalStateException("Offre introuvable.");
         }
+        if (verrouillees.stream().anyMatch(offre -> !offre.active() || offre.stock() < quantites.get(offre.id()))) {
+            throw new StockEpuise(event.orderId());
+        }
         verrouillees.forEach(offre -> offre.retirerStock(quantites.get(offre.id())));
         commande.confirmerPaiement(event.paymentId());
+    }
+
+    /**
+     * Le stock a été vendu entre la commande et son paiement : la commande est annulée et MS6
+     * rembourse le paiement. Si MS6 ne répond pas, rien n'est annulé et le message part en lettre morte.
+     */
+    @Transactional
+    public void annulerFauteDeStock(PaymentCompleted event) {
+        var commande = commandes.trouverPourExpedition(event.orderId()).orElse(null);
+        if (commande == null || commande.statut() != StatutCommande.EN_ATTENTE_PAIEMENT) {
+            return;
+        }
+        commande.annuler();
+        payments.cloturer(event.paymentId());
+    }
+
+    /** Une offre de la commande n'a plus assez de stock au moment du paiement. */
+    public static class StockEpuise extends IllegalStateException {
+        public StockEpuise(long orderId) {
+            super("Stock épuisé pour la commande " + orderId + ".");
+        }
     }
 
     @Transactional

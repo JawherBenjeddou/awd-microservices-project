@@ -1,5 +1,8 @@
 package com.autoworld.spareparts.catalogue;
 
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
 import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
@@ -11,6 +14,12 @@ import com.autoworld.spareparts.api.PartDtos.Disponibilite;
 import com.autoworld.spareparts.api.PartDtos.NouvelleOffre;
 import com.autoworld.spareparts.api.PartDtos.OffreVue;
 import com.autoworld.spareparts.api.PartDtos.ResumePiece;
+import com.autoworld.spareparts.api.WorkshopDtos.DemandeDisponibilite;
+import com.autoworld.spareparts.api.WorkshopDtos.LigneDisponibilite;
+import com.autoworld.spareparts.api.WorkshopDtos.PieceCompatible;
+import com.autoworld.spareparts.api.WorkshopDtos.PiecesCompatibles;
+import com.autoworld.spareparts.api.WorkshopDtos.ReponseDisponibilite;
+import com.autoworld.spareparts.domain.Compatibilite;
 import com.autoworld.spareparts.domain.OffrePiece;
 import com.autoworld.spareparts.domain.Piece;
 import com.autoworld.spareparts.repository.OffrePieceRepository;
@@ -65,14 +74,66 @@ public class CatalogueService {
 
     public Disponibilite compatibiliteVehicule(long id, String marque, String modele, int annee) {
         verifierDisponibilite();
-        boolean compatible = trouver(id).compatibilites().stream().anyMatch(compatibilite ->
-                compatibilite.marque().equalsIgnoreCase(marque)
-                && compatibilite.modele().equalsIgnoreCase(modele)
-                && annee >= compatibilite.anneeDebut() && annee <= compatibilite.anneeFin());
+        boolean compatible = trouver(id).compatibilites().stream()
+                .anyMatch(compatibilite -> compatibilite.couvre(marque, modele, annee));
         if (!compatible) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "Pièce incompatible avec le véhicule.");
         }
         return stock(id);
+    }
+
+    /** Contrat MS3 : pièces montables sur le véhicule, avec le prix le plus bas et le stock total. */
+    public PiecesCompatibles compatibles(String marque, String modele, Integer annee) {
+        verifierDisponibilite();
+        marque = normaliser(marque);
+        if (marque == null) {
+            throw new ResponseStatusException(HttpStatus.BAD_REQUEST, "La marque du véhicule est requise.");
+        }
+        modele = normaliser(modele);
+        return new PiecesCompatibles(pieces
+                .compatibles(marque, modele == null ? Compatibilite.TOUS : modele, annee == null ? 0 : annee)
+                .stream().map(piece -> {
+                    Disponibilite stock = stock(piece.id());
+                    return new PieceCompatible(piece.id(), piece.nom(), prixCatalogue(stock), stock.stockTotal());
+                }).toList());
+    }
+
+    /**
+     * Contrat MS3 : stock et prix des pièces d'un devis. Chaque quantité est servie par les offres
+     * actives les moins chères, sans réservation de stock.
+     */
+    public ReponseDisponibilite disponibilites(DemandeDisponibilite demande) {
+        verifierDisponibilite();
+        var vues = new HashSet<Long>();
+        List<LigneDisponibilite> lignes = new ArrayList<>();
+        BigDecimal total = BigDecimal.ZERO.setScale(2);
+        for (var besoin : demande.items()) {
+            if (!vues.add(besoin.partId())) {
+                throw new ResponseStatusException(HttpStatus.BAD_REQUEST,
+                        "La pièce " + besoin.partId() + " figure deux fois dans la demande.");
+            }
+            Piece piece = trouver(besoin.partId());
+            Disponibilite stock = stock(piece.id());
+            boolean disponible = stock.stockTotal() >= besoin.quantity();
+            BigDecimal montant = BigDecimal.ZERO.setScale(2);
+            long restant = disponible ? besoin.quantity() : 0;
+            for (OffreVue offre : stock.offres()) {
+                long quantite = Math.min(restant, offre.stock());
+                montant = montant.add(offre.prix().multiply(BigDecimal.valueOf(quantite)));
+                restant -= quantite;
+            }
+            lignes.add(new LigneDisponibilite(piece.id(), piece.nom(), prixCatalogue(stock), besoin.quantity(),
+                    stock.stockTotal(), montant, disponible));
+            total = total.add(montant);
+        }
+        return new ReponseDisponibilite(List.copyOf(lignes), lignes.stream().allMatch(LigneDisponibilite::available),
+                total);
+    }
+
+    /** Prix de l'offre en stock la moins chère ; à défaut, de l'offre la moins chère. */
+    private static BigDecimal prixCatalogue(Disponibilite stock) {
+        return stock.prixMinimum() != null ? stock.prixMinimum()
+                : stock.offres().stream().map(OffreVue::prix).findFirst().orElse(null);
     }
 
     private Disponibilite stock(long id) {

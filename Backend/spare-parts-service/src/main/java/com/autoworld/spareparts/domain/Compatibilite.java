@@ -34,6 +34,8 @@ public class Compatibilite {
     @Column(nullable = false)
     private int anneeFin;
 
+    public static final String TOUS = "*";
+
     protected Compatibilite() {
     }
 
@@ -55,5 +57,12 @@ public class Compatibilite {
 
     public int anneeFin() {
         return anneeFin;
+    }
+
+    /** « * » désigne toutes les marques ou tous les modèles : consommables universels. */
+    public boolean couvre(String marque, String modele, int annee) {
+        return (TOUS.equals(this.marque) || this.marque.equalsIgnoreCase(marque))
+                && (TOUS.equals(this.modele) || this.modele.equalsIgnoreCase(modele))
+                && annee >= anneeDebut && annee <= anneeFin;
     }
 }

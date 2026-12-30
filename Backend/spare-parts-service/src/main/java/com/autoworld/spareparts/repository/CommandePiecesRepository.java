@@ -8,10 +8,15 @@ import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 import com.autoworld.spareparts.domain.CommandePieces;
+import com.autoworld.spareparts.domain.StatutCommande;
 
 public interface CommandePiecesRepository extends JpaRepository<CommandePieces, Long> {
 
     List<CommandePieces> findByAcheteurIdOrderByDateCommandeDescIdDesc(long acheteurId);
+
+    List<CommandePieces> findAllByOrderByDateCommandeDescIdDesc();
+
+    List<CommandePieces> findByStatutOrderByDateCommandeDescIdDesc(StatutCommande statut);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select c from CommandePieces c where c.id = :id")
