@@ -59,6 +59,20 @@ module.exports = {
           409: error('Conversation fermée : le véhicule n\'est plus en vente') },
       },
     },
+    '/api/interactions/messagerie/conversations/systeme': {
+      post: {
+        tags: ['Messagerie'], summary: 'Écrire un message système dans une conversation (appelé par MS1)',
+        description: 'Appel interne de MS1 (OpenFeign), pour une inspection demandée ou une offre acceptée. '
+          + 'La Gateway n\'expose pas ce chemin : un navigateur reçoit 404.',
+        requestBody: body({
+          type: 'object', required: ['annonceId', 'annonceTitre', 'vendeurId', 'acheteurId', 'contenu'],
+          properties: { annonceId: { type: 'integer' }, annonceTitre: text(150), vendeurId: { type: 'integer' },
+            acheteurId: { type: 'integer' }, contenu: text(2000) },
+        }),
+        responses: { 201: ok('Message ajouté ; la conversation est renvoyée', ref('Conversation')),
+          400: error('Champ manquant ou invalide'), 409: error('Conversation fermée : le véhicule n\'est plus en vente') },
+      },
+    },
     '/api/interactions/messagerie/conversations/{id}/messages': {
       parameters: [id('Identifiant de la conversation')],
       get: {

@@ -87,6 +87,17 @@ The service appears as `INTERACTION-SERVICE` on http://localhost:8761/ and
 http://localhost:8762/ within about 30 s. Stop it with Ctrl+C: it deregisters from Eureka before
 exiting.
 
+## Tests
+
+```bash
+npm test       # node --test, no database and no broker needed
+```
+
+14 tests: who calls according to the Gateway headers (`identity.js`), what a RabbitMQ consumer does
+with a handled, failed or unreadable message (`rabbitmq.js`), and the OpenAPI document compared
+with the routes Express really serves: a route added without its documentation fails the build.
+On a running platform, `node scripts/verify.mjs` (repository root) checks the modules end to end.
+
 ## Run a second instance (port 8096)
 
 Open a second terminal in the same folder. A variable set in the terminal overrides `.env`.
