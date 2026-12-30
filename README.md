@@ -1,120 +1,101 @@
-# AutoWorld
+# AutoWorld · MS1 Vente de véhicules
 
-**AutoWorld — Tout l'automobile, sur une seule plateforme**
+Branche individuelle de Jawher Benjeddou · Projet AWD, ESPRIT 2026–2027
 
-AutoWorld is a microservices platform built with Spring Boot and Spring Cloud for the AWD module
-at ESPRIT (2026-2027). It covers vehicle sales, rental, repair, spare parts and professional
-profiles, plus a shared interaction service.
+Cette branche contient le microservice de vente de véhicules (MS1), le service partagé MS6 qui porte le module Messagerie, et l’infrastructure nécessaire pour les exécuter. La plateforme intégrée, avec les six microservices et le client Angular, se trouve sur `master`.
 
-Repository name convention: `autoworld-<classe>-<groupe>`.
+| Dossier | Rôle |
+|---|---|
+| [Backend/vehicle-sales-service](Backend/vehicle-sales-service/README.md) | MS1 : annonces, photos, favoris, comparaison, offres d’achat, vente. Spring Boot, MySQL, OpenFeign, RabbitMQ |
+| [Backend/interaction-service](Backend/interaction-service/README.md) | MS6, service partagé en Node.js. Le module [Messagerie](Backend/interaction-service/src/modules/messagerie/README.md) tient les conversations acheteur–vendeur |
+| [Backend/api-gateway](Backend/api-gateway/README.md) | Spring Cloud Gateway : routes `lb://`, contrôle des JWT, portail Swagger |
+| [Backend/eureka-server](Backend/eureka-server) | Deux registres Eureka répliqués |
+| [Backend/config-server](Backend/config-server) | Configuration commune servie aux microservices |
+| [keycloak](keycloak/realm-export.json) | Realm `autoworld` importé au premier démarrage |
+| [Documentation](Documentation) | Diagrammes, captures et [preuves de communication de MS1](Documentation/Preuves/MS1-communication/README.md) |
 
-## Team
+## Lancement
 
-| Member           | Own microservice              | Module in MS6 (shared) |
-|------------------|-------------------------------|------------------------|
-| Jawher Benjeddou | MS1 — Vente de véhicules      | Messagerie             |
-| Jihen BJAOUI     | MS2 — Location                | Paiements              |
-| Azmi Ghabi       | MS3 — Réparation              | Avis                   |
-| Aziz Barhoumi    | MS4 — Pièces                  | Notifications          |
-| Nader Ayedi      | MS5 — Profils                 | Modération             |
+Avec Docker Desktop en mode conteneurs Linux, exécuter ces commandes à la racine du dépôt. Les ports sont ceux de la plateforme complète : arrêter celle-ci avant de lancer cette branche.
 
-## Services and ports
-
-| Service              | Folder                                   | Technology           | Port | 2nd instance |
-|----------------------|------------------------------------------|----------------------|------|--------------|
-| Eureka server        | `Backend/eureka-server`                  | Spring Cloud Netflix | 8761 | 8762 (peer mode) |
-| MS1 Vente            | `Backend/vehicle-sales-service`          | Spring Boot          | 8081 | 8091         |
-| MS2 Location         | `Backend/vehicle-rental-service`         | Spring Boot          | 8082 | 8092         |
-| MS3 Réparation       | `Backend/repair-maintenance-service`     | Spring Boot          | 8083 | 8093         |
-| MS4 Pièces           | `Backend/spare-parts-service`            | Spring Boot          | 8084 | 8094         |
-| MS5 Profils          | `Backend/profiles-professionals-service` | Spring Boot          | 8085 | 8095         |
-| MS6 Interactions     | `Backend/interaction-service`            | Node.js + Express    | 8086 | 8096         |
-| API gateway          | `Backend/api-gateway`                    | Spring Cloud Gateway | 8080 | —            |
-| Config server        | `Backend/config-server`                  | Spring Cloud Config  | —    | —            |
-
-A second instance of a service always runs on its port + 10. The config server is not created
-yet. The API gateway is the single entry point: clients call `http://localhost:8080/<prefix>/...`
-and it forwards to an instance found in Eureka. Routes, Swagger portal and load balancing:
-[Backend/api-gateway/README.md](Backend/api-gateway/README.md).
-
-## Repository layout
-
-```
-Backend/
-  eureka-server/                    service registry (1 server, or 2 peers)
-  api-gateway/                      single entry point (port 8080)
-  vehicle-sales-service/            MS1
-  vehicle-rental-service/           MS2
-  repair-maintenance-service/       MS3
-  spare-parts-service/              MS4
-  profiles-professionals-service/   MS5
-  interaction-service/              MS6, shared, Node.js
-Frontend/                           Angular application
-Documentation/                      diagrams and presentation
+```sh
+docker compose build config eureka1 interactions sales gateway
+docker compose up -d --no-build --wait --wait-timeout 600
+docker compose ps
 ```
 
-## Run locally
+Onze conteneurs démarrent : deux MySQL, RabbitMQ, Keycloak, Config Server, deux Eureka, MS6, deux instances de MS1 et la Gateway. Au premier démarrage, MS1 crée trois annonces de démonstration.
 
-Prerequisites: Java 17, Node.js, and MySQL from XAMPP (user `root`, empty password). No change to
-the hosts file is needed.
+| Outil | Accès |
+|---|---|
+| Gateway et documentation Swagger de MS1 | [localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html) |
+| Eureka, deux registres répliqués | [peer 1](http://localhost:8761) · [peer 2](http://localhost:8762) |
+| RabbitMQ | [localhost:15672](http://localhost:15672) · `autoworld` / `awd-demo` |
+| Keycloak, console du realm master | [localhost:8180](http://localhost:8180) · `admin` / `awd-demo` |
 
-Startup order:
+| Compte de démonstration | Mot de passe | Utilisation |
+|---|---|---|
+| `user` | `password` | Acheteur, profil n° 2 |
+| `admin` | `admin` | Vendeur des trois annonces initiales, administrateur et professionnel, profil n° 1 |
 
-1. MySQL (XAMPP control panel)
-2. Eureka — `./mvnw spring-boot:run` in `Backend/eureka-server` (one server, port 8761)
-3. The microservices, in any order
-4. API gateway — `./mvnw spring-boot:run` in `Backend/api-gateway`
+Ces comptes et mots de passe sont réservés à la démonstration locale.
 
-To run two Eureka servers that replicate to each other instead, use `start-peer1` and
-`start-peer2` in `Backend/eureka-server`.
+## Documentation de MS1 par la Gateway
 
-Details, client configuration and troubleshooting: [Backend/eureka-server/README.md](Backend/eureka-server/README.md).
+Le portail Swagger de la Gateway affiche la documentation de MS1 : 23 opérations réparties en quatre groupes, avec leurs codes de réponse. Chaque route exige un jeton Keycloak.
 
-## Git workflow
+![Portail Swagger de la Gateway](Documentation/Screenshots/12-gateway-swagger-ms1-authorize.png)
 
-| Branch                       | Purpose                                       |
-|------------------------------|-----------------------------------------------|
-| `main`                       | stable, always runnable                       |
-| `develop`                    | integration of finished features              |
-| `feature/<service>-<name>`   | one branch per feature, created from `develop`|
-| `chore/<topic>`              | setup and tooling work                        |
+1. Demander un jeton à Keycloak, à travers la Gateway :
 
-1. Update `develop`, then create your branch from it.
-2. Commit small, with the service as prefix (`MS1: ...`, `Eureka: ...`).
-3. Push and open a pull request to `develop`.
-4. A teammate reviews the pull request before it is merged.
-5. `develop` is merged into `main` when a workshop deliverable is stable.
+   ```sh
+   curl -s -X POST http://localhost:8080/realms/autoworld/protocol/openid-connect/token \
+     -d grant_type=password -d client_id=autoworld-client -d username=user -d password=password
+   ```
 
-Only change your own service folder. Changes to shared folders (`eureka-server`,
-`interaction-service`, `api-gateway`, `config-server`) go through a pull request reviewed by the
-team.
+2. Dans le portail, cliquer sur **Authorize** et coller la valeur de `access_token`.
+3. Ouvrir une opération, puis **Try it out** et **Execute**. L’appel passe par la Gateway, qui le répartit entre les deux instances de MS1 : l’en-tête de réponse `X-Instance-Port` alterne entre 8081 et 8091.
 
-The stable branch of this repository is currently named `master`; it plays the role of `main`.
+Un jeton expire au bout d’une heure. Sans jeton, toute route répond 401.
 
-## Screenshots
+## Parcours à présenter
 
-Add the images to `Documentation/Screenshots/` and link them here.
+1. Avec le jeton de `user`, appeler `GET /api/listings` : les trois annonces. Répéter `GET /api/listings/hello` pour voir la répartition de charge.
+2. `POST /api/listings/compare` avec `[1, 2]`, puis `PUT /api/listings/1/favorite?enabled=true`.
+3. `POST /api/listings/1/contact` avec `{"acheteurId": 2, "message": "Bonjour"}` : MS1 appelle MS6 avec OpenFeign, qui ouvre la conversation et renvoie son identifiant.
+4. `POST /api/listings/1/offers` avec `{"acheteurId": 2, "montant": 115200, "message": "Offre"}` : MS1 enregistre l’offre et publie `vente.offre.creee` dans RabbitMQ. MS6 consomme l’événement et ajoute un message système dans la conversation.
+5. Lire la conversation par la Gateway :
 
-### Eureka dashboards
+   ```sh
+   curl -s http://localhost:8080/api/interactions/messagerie/conversations/1/messages \
+     -H "Authorization: Bearer $TOKEN"
+   ```
 
-- [ ] Dashboard of peer 1 — http://localhost:8761/ (all services listed, peer 2 under available-replicas)
-- [ ] Dashboard of peer 2 — http://localhost:8762/ (all services listed, peer 1 under available-replicas)
+6. Avec le jeton de `admin`, refuser l’offre par `PUT /api/listings/1/offers/1/refuser`, puis créer, modifier et supprimer une annonce. La suppression est réservée au rôle `ADMIN` : `user` reçoit 403.
 
-### Two instances of the two most used services
+## Ce qui dépend des autres microservices
 
-- [ ] Most used service 1 — 2 instances on different ports, visible on both dashboards
-- [ ] Most used service 2 — 2 instances on different ports, visible on both dashboards
+MS1 appelle aussi MS3 et MS5, qui ne sont pas sur cette branche. Il répond alors sans rien modifier :
 
-### Actuator endpoints of each service
+| Fonction de MS1 | Service appelé | Sur cette branche |
+|---|---|---|
+| Carnet d’entretien, `GET /api/listings/{id}/historique-entretien` | MS3 | 503, « Le service MS3 Reparation est indisponible » |
+| Accepter une offre | MS3, pour vérifier qu’aucune réparation n’est en cours | 503, l’offre et l’annonce restent inchangées |
+| Inspection avant achat | MS3, qui fournit les prestations et les créneaux | Indisponible |
+| Publier une annonce avec un compte professionnel (`admin`) | MS5, pour vérifier le profil | 201, l’annonce est gardée en brouillon |
 
-| Service              | health | info | metrics | loggers |
-|----------------------|--------|------|---------|---------|
-| MS1 Vente (8081)     | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS2 Location (8082)  | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS3 Réparation (8083)| [ ]    | [ ]  | [ ]     | [ ]     |
-| MS4 Pièces (8084)    | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS5 Profils (8085)   | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS6 Interactions (8086) | [ ] | [ ]  | —       | —       |
+Ces parcours se présentent en entier sur `master`.
 
-Spring Boot services expose them under `/actuator/health`, `/actuator/info`, `/actuator/metrics`
-and `/actuator/loggers`. MS6 is a Node.js service and exposes `/health` and `/info`.
+## Arrêt
+
+```sh
+docker compose down
+```
+
+Les données sont conservées dans les volumes. Ajouter `-v` pour repartir d’une base vide.
+
+## Lien avec master
+
+Les cinq dossiers de `Backend` gardés ici sont identiques à ceux de `master`. Ce guide, [docker-compose.yml](docker-compose.yml), l’emplacement du realm Keycloak et la capture du portail Swagger sont propres à cette branche. Les évolutions de MS1 se font sur `master`, puis sont reportées ici.
+
+Ne pas fusionner cette branche dans `master` : elle y supprimerait les autres microservices et le client Angular.

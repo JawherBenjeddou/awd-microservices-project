@@ -1,4 +1,5 @@
-name: autoworld
+# MS1 (vente de véhicules) seul, avec ce qu'il lui faut pour démarrer : la plateforme complète est sur master.
+name: autoworld-ms1
 
 x-health: &health
   interval: 8s
@@ -20,8 +21,9 @@ x-client: &client
   SPRING_RABBITMQ_USERNAME: autoworld
   SPRING_RABBITMQ_PASSWORD: ${MQ_PASSWORD:-awd-demo}
 
+# Without the Angular client, Keycloak is reached through the Gateway: its address is the issuer of the tokens.
 x-jwt: &jwt
-  SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: http://localhost:4200/realms/autoworld
+  SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_ISSUERURI: http://localhost:8080/realms/autoworld
   SPRING_SECURITY_OAUTH2_RESOURCESERVER_JWT_JWKSETURI: http://keycloak:8080/realms/autoworld/protocol/openid-connect/certs
 
 x-ready: &ready
@@ -37,15 +39,6 @@ x-spring: &spring
   healthcheck:
     <<: *health
     test: ["CMD-SHELL", "curl -fsS http://localhost:$$SERVER_PORT/actuator/health > /dev/null"]
-
-x-postgres: &postgres
-  image: postgres:16-alpine
-  healthcheck:
-    <<: *health
-    test: ["CMD-SHELL", "pg_isready -h localhost -U autoworld -d $$POSTGRES_DB"]
-  environment: &pg-env
-    POSTGRES_USER: autoworld
-    POSTGRES_PASSWORD: ${DB_PASSWORD:-awd-demo}
 
 x-mysql: &mysql
   image: mysql:8.4
@@ -67,22 +60,6 @@ services:
     <<: *mysql
     environment: { <<: *mysql-env, MYSQL_DATABASE: interaction_db }
     volumes: [interaction-data:/var/lib/mysql]
-  repair-db:
-    <<: *postgres
-    environment: { <<: *pg-env, POSTGRES_DB: repair_db }
-    volumes: [repair-data:/var/lib/postgresql/data]
-  profiles-db:
-    <<: *postgres
-    environment: { <<: *pg-env, POSTGRES_DB: profile_db }
-    volumes: [profiles-data:/var/lib/postgresql/data]
-  parts-db:
-    <<: *postgres
-    environment: { <<: *pg-env, POSTGRES_DB: parts_db }
-    volumes: [parts-data:/var/lib/postgresql/data]
-  rental-db:
-    <<: *postgres
-    environment: { <<: *pg-env, POSTGRES_DB: rental_db }
-    volumes: [rental-data:/var/lib/postgresql/data]
 
   rabbitmq:
     image: rabbitmq:4-management-alpine
@@ -105,12 +82,12 @@ services:
       KC_BOOTSTRAP_ADMIN_USERNAME: admin
       KC_BOOTSTRAP_ADMIN_PASSWORD: ${KC_PASSWORD:-awd-demo}
       KC_HEALTH_ENABLED: "true"
-      KC_HOSTNAME: http://localhost:4200
+      KC_HOSTNAME: http://localhost:8080
       KC_HOSTNAME_ADMIN: http://localhost:8180
       JAVA_OPTS_KC_HEAP: -Xms96m -Xmx400m
     volumes:
       - keycloak-data:/opt/keycloak/data
-      - ./Backend/repair-maintenance-service/keycloak/realm-export.json:/opt/keycloak/data/import/autoworld-realm.json:ro
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/autoworld-realm.json:ro
     healthcheck:
       <<: *health
       test: ["CMD-SHELL", "exec 3<>/dev/tcp/localhost/9000 && printf 'GET /health/ready HTTP/1.0\r\n\r\n' >&3 && grep -q '200 OK' <&3"]
@@ -152,6 +129,7 @@ services:
       EUREKA_CLIENT_SERVICEURL_DEFAULTZONE: http://eureka1:8761/eureka/
     volumes: [peer2-logs:/tmp]
 
+  # MS6, shared service: the Messagerie module holds the buyer/seller conversations of MS1
   interactions:
     restart: on-failure:3
     build: ./Backend/interaction-service
@@ -163,7 +141,6 @@ services:
     environment:
       EUREKA_HOSTS: eureka1:8761,eureka2:8762
       DB_HOST: interaction-db
-      REPAIR_URL: http://repair:8083
       DB_USER: autoworld
       DB_PASSWORD: ${DB_PASSWORD:-awd-demo}
       RABBITMQ_URL: amqp://autoworld:${MQ_PASSWORD:-awd-demo}@rabbitmq:5672
@@ -172,45 +149,7 @@ services:
       <<: *health
       test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8086/health"]
 
-  profiles:
-    <<: *spring
-    build: ./Backend/profiles-professionals-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-profiles:${IMAGE_TAG:-awd}
-    depends_on:
-      <<: *discovery
-      profiles-db: *ready
-    environment:
-      <<: *client
-      SERVER_PORT: 8085
-      SPRING_DATASOURCE_URL: jdbc:postgresql://profiles-db:5432/profile_db
-    volumes: [profiles-logs:/tmp]
-
-  parts:
-    <<: *spring
-    build: ./Backend/spare-parts-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-parts:${IMAGE_TAG:-awd}
-    depends_on:
-      <<: *discovery
-      parts-db: *ready
-    environment:
-      <<: *client
-      SERVER_PORT: 8084
-      SPRING_DATASOURCE_URL: jdbc:postgresql://parts-db:5432/parts_db
-    volumes: [parts-logs:/tmp]
-
-  rental:
-    <<: *spring
-    build: ./Backend/vehicle-rental-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-rental:${IMAGE_TAG:-awd}
-    depends_on:
-      <<: *discovery
-      rental-db: *ready
-    environment:
-      <<: *client
-      SERVER_PORT: 8082
-      SPRING_DATASOURCE_URL: jdbc:postgresql://rental-db:5432/rental_db
-    volumes: [rental-logs:/tmp]
-
+  # MS1, two instances behind the Gateway (round robin on 8081 and 8091)
   sales: &sales
     <<: *spring
     build: ./Backend/vehicle-sales-service
@@ -221,8 +160,6 @@ services:
       keycloak: *ready
       rabbitmq: *ready
       interactions: *ready
-      profiles: *ready
-      parts: *ready
     environment: &sales-env
       <<: [*client, *jwt]
       SERVER_PORT: 8081
@@ -235,30 +172,6 @@ services:
     environment: { <<: *sales-env, SERVER_PORT: 8091 }
     volumes: [sales2-logs:/tmp]
 
-  repair: &repair
-    <<: *spring
-    build: ./Backend/repair-maintenance-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-repair:${IMAGE_TAG:-awd}
-    depends_on:
-      <<: *discovery
-      repair-db: *ready
-      keycloak: *ready
-      rabbitmq: *ready
-      interactions: *ready
-      profiles: *ready
-      parts: *ready
-    environment: &repair-env
-      <<: [*client, *jwt]
-      SERVER_PORT: 8083
-      SPRING_DATASOURCE_URL: jdbc:postgresql://repair-db:5432/repair_db
-    volumes: [repair-logs:/tmp]
-  repair2:
-    <<: *repair
-    depends_on:
-      repair: *ready
-    environment: { <<: *repair-env, SERVER_PORT: 8093 }
-    volumes: [repair2-logs:/tmp]
-
   gateway:
     <<: *spring
     build: ./Backend/api-gateway
@@ -266,28 +179,23 @@ services:
     environment:
       <<: [*client, *jwt]
       SERVER_PORT: 8080
-      GATEWAY_LOADBALANCER_RANDOM: ${REPAIR_RANDOM:-false}
       IDENTITY_URL: http://keycloak:8080
+      # Requests arrive through Docker's port mapping, not from loopback: without this the Gateway adds
+      # no X-Forwarded-* header and Swagger shows the container address of a service as its server.
+      SPRING_CLOUD_GATEWAY_SERVER_WEBFLUX_TRUSTEDPROXIES: ".*"
       SPRING_PROFILES_ACTIVE: ${GATEWAY_PROFILE:-dynamic}
+      # The Swagger portal lists MS1 only: the other microservices are not on this branch.
+      SPRINGDOC_SWAGGERUI_URLS_0_NAME: MS1 - Vente de vehicules
+      SPRINGDOC_SWAGGERUI_URLS_0_URL: /vehicle-sales/v3/api-docs
       LOGGING_LEVEL_ORG_SPRINGFRAMEWORK_CLOUD_GATEWAY: INFO
       LOGGING_LEVEL_REACTOR_NETTY_HTTP_CLIENT: INFO
     depends_on:
       sales2: *ready
-      repair2: *ready
-      rental: *ready
+      # Restarted with Keycloak: the Gateway keeps the address of Keycloak it resolved first, and
+      # would answer 500 on /realms/** for minutes if Compose recreated Keycloak alone.
+      keycloak: { condition: service_healthy, restart: true }
     ports: ["127.0.0.1:8080:8080"]
     volumes: [gateway-logs:/tmp]
-
-  frontend:
-    build: ./Frontend
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-frontend:${IMAGE_TAG:-awd}
-    ports: ["127.0.0.1:4200:80"]
-    depends_on:
-      gateway: *ready
-    volumes: [web-cache:/var/cache/nginx]
-    healthcheck:
-      <<: *health
-      test: ["CMD", "wget", "-qO-", "http://127.0.0.1/"]
 
 networks:
   default:
@@ -296,22 +204,12 @@ networks:
 volumes:
   sales-data:
   interaction-data:
-  repair-data:
-  profiles-data:
-  parts-data:
-  rental-data:
   rabbit-data:
   keycloak-data:
   config-logs:
   peer1-logs:
   peer2-logs:
   interaction-tmp:
-  profiles-logs:
-  parts-logs:
-  rental-logs:
   sales-logs:
   sales2-logs:
-  repair-logs:
-  repair2-logs:
   gateway-logs:
-  web-cache:
