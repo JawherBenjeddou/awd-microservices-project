@@ -33,6 +33,7 @@ export interface Booking {
   repairRequestId: string;
   vehicleBrand: string;
   vehicleModel: string;
+  vehicleYear?: number | null;
   notes: string;
   mileageKm: number;
 }
@@ -44,6 +45,46 @@ export interface Repair {
   garageComment: string;
   vehicleListingId: number;
 }
+/** Part of MS4 that fits the vehicle of an appointment (GET parts/compatible). */
+export interface CompatiblePart {
+  partId: number;
+  name: string;
+  price: number;
+  stock: number;
+}
+/** Notification MS6 keeps for the signed-in user; "ecran" names the screen it is about. */
+export interface Notice {
+  id: number;
+  type: string;
+  titre: string;
+  message: string;
+  ecran?: string | null;
+  lue: boolean;
+  creeLe: string;
+}
+/** Report of a listing, sent to the moderation of MS6. */
+export interface Report {
+  id: number;
+  annonceId: number;
+  annonceTitre: string;
+  vendeurId: number;
+  auteurId: string;
+  motif: string;
+  description?: string | null;
+  statut: 'EN_ATTENTE' | 'ACCEPTE' | 'REJETE';
+  commentaire?: string | null;
+  decideLe?: string | null;
+  creeLe: string;
+}
+/** Reasons MS6 accepts for a report, worded for the form. */
+export const reasons: Record<string, string> = {
+  FRAUDE: 'Fraude ou arnaque',
+  PRIX_ABUSIF: 'Prix abusif',
+  CONTENU_INAPPROPRIE: 'Contenu inapproprié',
+  DOUBLON: 'Annonce en double',
+  VEHICULE_INDISPONIBLE: 'Véhicule déjà vendu ou indisponible',
+  AUTRE: 'Autre',
+};
 /** Conversation of the inbox: MS6 adds the caller's role and the live state of the listing (MS1). */
 export interface Thread {
   id: number;
@@ -120,9 +161,11 @@ const labels: Record<string, string> = {
   QUOTED: 'Devis proposé',
   ACCEPTED: 'Devis accepté',
   REJECTED: 'Devis refusé',
-  // MS6: conversation
+  // MS6: conversation, report
   OUVERTE: 'Ouverte',
   ARCHIVEE: 'Archivée',
+  ACCEPTE: 'Accepté · annonce retirée',
+  REJETE: 'Rejeté',
 };
 /** An unknown value is shown as it is: a new status of a service never breaks a screen. */
 export const label = (value?: string | null) => (value ? (labels[value] ?? value) : '');
@@ -181,6 +224,8 @@ export interface Shell {
   busy: boolean;
   /** success: the notice shown when the action ends well; a function when it depends on the outcome. */
   run(action: () => Promise<unknown>, success?: string | (() => string)): Promise<void>;
+  /** Opens the page of a listing in "Marché", from another screen. */
+  show?(listingId: number): void;
 }
 
 /** Failed call: the message is ready to display, the status lets a screen treat 404 as "nothing yet". */

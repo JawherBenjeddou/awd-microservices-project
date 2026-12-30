@@ -1,0 +1,178 @@
+<small>SERVICE PARTAGÉ · ADMINISTRATION</small>
+<h1>Modération<span>.</span></h1>
+<div class="row subnav">
+  @for (v of views; track v) {
+    <button [class.active]="view === v" [disabled]="shell.busy" (click)="open(v)">{{ v }}</button>
+  }
+</div>
+
+@if (view === 'Signalements') {
+  <div class="row">
+    <label
+      >Statut<select aria-label="Filtrer par statut" [(ngModel)]="statusFilter" (ngModelChange)="filter()">
+        <option value="">Tous</option>
+        @for (s of statuses; track s) {
+          <option [value]="s">{{ label(s) }}</option>
+        }
+      </select></label
+    >
+  </div>
+  <div class="grid two">
+    <div>
+      @for (r of reports; track r.id) {
+        <section class="panel stack" [class.active]="deciding?.id === r.id">
+          <div class="heading">
+            <div>
+              <small
+                >Signalement n° {{ r.id }} · {{ stamp(r.creeLe) }} · profil n° {{ r.auteurId }}</small
+              >
+              <h3>{{ r.annonceTitre }}</h3>
+            </div>
+            <span class="badge" [attr.data-status]="r.statut">{{ label(r.statut) }}</span>
+          </div>
+          <p>
+            <b>{{ reasons[r.motif] || r.motif }}</b
+            >{{ r.description ? ' · « ' + r.description + ' »' : '' }}
+          </p>
+          <p>Annonce n° {{ r.annonceId }} · vendeur n° {{ r.vendeurId }}</p>
+          @if (r.statut !== 'EN_ATTENTE') {
+            <p class="hint">
+              Décision du {{ stamp(r.decideLe) }}{{ r.commentaire ? ' : ' + r.commentaire : '' }}
+            </p>
+          }
+          <div class="row">
+            @if (r.statut === 'EN_ATTENTE') {
+              <button class="primary" [disabled]="shell.busy" (click)="decide(r)">Décider</button>
+            }
+            @if (shell.show) {
+              <button [disabled]="shell.busy" (click)="shell.show(r.annonceId)">
+                Voir l’annonce
+              </button>
+            }
+          </div>
+        </section>
+      } @empty {
+        <p class="panel">
+          Aucun signalement{{ statusFilter ? ' avec ce statut' : '' }}. Un utilisateur signale une
+          annonce depuis sa page, dans « Marché ».
+        </p>
+      }
+    </div>
+    @if (deciding; as r) {
+      <form class="panel stack" (ngSubmit)="apply('RETIRER')">
+        <small>Signalement n° {{ r.id }} · {{ reasons[r.motif] || r.motif }}</small>
+        <h2>{{ r.annonceTitre }}</h2>
+        <label
+          >Commentaire de la décision (facultatif)<textarea
+            name="comment"
+            maxlength="300"
+            placeholder="Visible par le vendeur et par l’auteur du signalement"
+            [(ngModel)]="comment"
+          ></textarea>
+        </label>
+        <p class="hint">
+          Retirer l’annonce la sort du marché, refuse ses offres en cours et désactive les pièces
+          qui lui sont liées. Tous les signalements ouverts sur cette annonce sont clos.
+        </p>
+        <div class="row">
+          <button class="primary" [disabled]="shell.busy">Retirer l’annonce</button>
+          <button type="button" [disabled]="shell.busy" (click)="apply('REJETER')">
+            Rejeter le signalement
+          </button>
+          <button type="button" [disabled]="shell.busy" (click)="deciding = undefined">
+            Fermer
+          </button>
+        </div>
+      </form>
+    }
+  </div>
+} @else if (stats; as s) {
+  <div class="grid two">
+    <section class="panel stack">
+      <h2>Paiements</h2>
+      <strong class="amount">{{ format(s.paiements.montantEncaisse) }} TND encaissés</strong>
+      <dl class="facts">
+        <div>
+          <dt>Payés</dt>
+          <dd>{{ s.paiements.payes }}</dd>
+        </div>
+        <div>
+          <dt>En attente</dt>
+          <dd>{{ s.paiements.enAttente }}</dd>
+        </div>
+        <div>
+          <dt>Remboursés</dt>
+          <dd>{{ s.paiements.rembourses }}</dd>
+        </div>
+        <div>
+          <dt>Annulés</dt>
+          <dd>{{ s.paiements.annules }}</dd>
+        </div>
+        <div>
+          <dt>Locations</dt>
+          <dd>{{ s.paiements.locations }}</dd>
+        </div>
+        <div>
+          <dt>Commandes de pièces</dt>
+          <dd>{{ s.paiements.commandesDePieces }}</dd>
+        </div>
+      </dl>
+    </section>
+    <section class="panel stack">
+      <h2>Signalements</h2>
+      <strong class="amount">{{ s.signalements.enAttente }} à traiter</strong>
+      <dl class="facts">
+        <div>
+          <dt>Reçus</dt>
+          <dd>{{ s.signalements.total }}</dd>
+        </div>
+        <div>
+          <dt>Annonces retirées</dt>
+          <dd>{{ s.signalements.acceptes }}</dd>
+        </div>
+        <div>
+          <dt>Rejetés</dt>
+          <dd>{{ s.signalements.rejetes }}</dd>
+        </div>
+      </dl>
+    </section>
+    <section class="panel stack">
+      <h2>Messagerie</h2>
+      <dl class="facts">
+        <div>
+          <dt>Conversations</dt>
+          <dd>{{ s.messagerie.conversations }}</dd>
+        </div>
+        <div>
+          <dt>Ouvertes</dt>
+          <dd>{{ s.messagerie.ouvertes }}</dd>
+        </div>
+        <div>
+          <dt>Messages</dt>
+          <dd>{{ s.messagerie.messages }}</dd>
+        </div>
+      </dl>
+    </section>
+    <section class="panel stack">
+      <h2>Avis et notifications</h2>
+      <dl class="facts">
+        <div>
+          <dt>Avis</dt>
+          <dd>{{ s.avis.total }}</dd>
+        </div>
+        <div>
+          <dt>Note moyenne</dt>
+          <dd>{{ s.avis.noteMoyenne === null ? '—' : format(s.avis.noteMoyenne) + ' / 5' }}</dd>
+        </div>
+        <div>
+          <dt>Notifications</dt>
+          <dd>{{ s.notifications.total }}</dd>
+        </div>
+        <div>
+          <dt>Non lues</dt>
+          <dd>{{ s.notifications.nonLues }}</dd>
+        </div>
+      </dl>
+    </section>
+  </div>
+}

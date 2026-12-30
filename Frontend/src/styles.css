@@ -888,3 +888,164 @@ button.star:enabled:hover {
     gap: 4px;
   }
 }
+/* Header: notifications of MS6. The panel hangs under the bar, on the side of the account. */
+.bar {
+  position: relative;
+}
+.bell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 9px 11px;
+  border-color: transparent;
+  background: none;
+}
+.bell b {
+  min-width: 20px;
+  padding: 1px 6px;
+  border-radius: 99px;
+  background: #c33342;
+  color: white;
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+.notices {
+  position: absolute;
+  z-index: 6;
+  top: calc(100% - 8px);
+  right: 0;
+  width: min(430px, 100%);
+  max-height: min(70vh, 560px);
+  overflow: auto;
+  display: grid;
+  gap: 4px;
+  padding: 18px;
+  box-shadow: 0 18px 44px #10353026;
+}
+.notices .heading {
+  margin-bottom: 8px;
+}
+.notices .entry {
+  display: grid;
+  gap: 2px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  font-weight: 400;
+}
+.notices .entry span {
+  color: #536768;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.notices .entry.unread {
+  background: #eaf6f1;
+}
+.notices .entry.unread b:before {
+  content: '';
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-right: 8px;
+  border-radius: 99px;
+  background: var(--green);
+}
+/* Listing page: the report form stays folded until it is needed */
+.report {
+  border-top: 1px solid var(--edge);
+  padding-top: 14px;
+}
+.report summary {
+  cursor: pointer;
+  font-size: 14px;
+  font-weight: 600;
+  color: #627573;
+}
+.report[open] {
+  display: grid;
+  gap: 14px;
+}
+.note.bad {
+  background: #f6e3e4;
+  color: #893037;
+}
+/* Parts (MS4): five criteria and the button on one line */
+.searchbar.parts {
+  grid-template-columns: 1.3fr 1.3fr 1fr 1fr 0.7fr auto;
+}
+.badge[data-status='LIVREE'],
+.badge[data-status='NEUVE'] {
+  background: #e2f3ed;
+  color: #006e57;
+}
+.badge[data-status='PAYEE'],
+.badge[data-status='EXPEDIEE'],
+.badge[data-status='RECONDITIONNEE'] {
+  background: #e1ecf8;
+  color: #1d4f86;
+}
+.badge[data-status='OCCASION'] {
+  background: #fbf0d9;
+  color: #7a5200;
+}
+.badge[data-status='ACCEPTE'] {
+  background: #f6e3e4;
+  color: #893037;
+}
+.panel.active {
+  border-color: var(--green);
+}
+@media (max-width: 980px) {
+  .searchbar.parts {
+    grid-template-columns: 1fr 1fr;
+  }
+}
+.note.ok {
+  background: #e2f3ed;
+  color: #006e57;
+}
+app-parts-tab .row > select {
+  flex: 1 1 0;
+}
+app-parts-tab .row > button {
+  flex: none;
+}
+/* Header with up to eight sections (an administrator also has "Modération") */
+nav {
+  gap: 8px;
+  min-width: 0;
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+nav button {
+  flex: none;
+  padding: 10px 11px;
+  white-space: nowrap;
+}
+.who,
+.bell,
+.account {
+  flex: none;
+  white-space: nowrap;
+}
+/* Narrower than a laptop: the sections take their own line under the logo and the account */
+@media (max-width: 1250px) and (min-width: 761px) {
+  .bar {
+    flex-wrap: wrap;
+    height: auto;
+    padding: 14px 0 8px;
+    row-gap: 6px;
+  }
+  nav {
+    order: 3;
+    width: 100%;
+  }
+}
+@media (max-width: 760px) {
+  nav {
+    gap: 2px;
+  }
+  nav button {
+    padding: 10px 7px;
+  }
+}

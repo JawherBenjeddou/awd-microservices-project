@@ -1,16 +1,27 @@
-import { afterNextRender, ChangeDetectorRef, Component, inject, Injector } from '@angular/core';
+import {
+  afterNextRender,
+  ChangeDetectorRef,
+  Component,
+  DestroyRef,
+  inject,
+  Injector,
+} from '@angular/core';
 import { FormsModule } from '@angular/forms';
 import { Session } from './session';
 import {
   ApiError,
   Booking,
   Car,
+  CompatiblePart,
   History,
   label,
   Message,
   newCar,
+  Notice,
   Offer,
+  reasons,
   Repair,
+  Report,
   request,
   Service,
   stamp,
@@ -18,6 +29,8 @@ import {
   when,
 } from './api';
 import { LocationTab } from './location-tab';
+import { ModerationTab } from './moderation-tab';
+import { PartsTab } from './parts-tab';
 import { ProfileTab } from './profile-tab';
 
 const inbox = 'interactions/messagerie/conversations';
@@ -31,7 +44,7 @@ const tomorrow = () => {
 };
 
 /** Screens kept in their own component: they load their data themselves. */
-const standalone = ['Location', 'Profil'];
+const standalone = ['Location', 'Pièces', 'Profil', 'Modération'];
 /** A listing in one of these statuses is gone: no offer, no booking, hidden from the market. */
 const gone = ['VENDUE', 'RETIREE'];
 /** sessionStorage key: a page reload comes back to the screen the user was on. */
@@ -39,16 +52,16 @@ const lastTab = 'aw-tab';
 
 @Component({
   selector: 'app-root',
-  imports: [FormsModule, LocationTab, ProfileTab],
+  imports: [FormsModule, LocationTab, ModerationTab, PartsTab, ProfileTab],
   templateUrl: './app.html',
 })
 export class App {
   private changes = inject(ChangeDetectorRef);
   private injector = inject(Injector);
+  private destroyed = inject(DestroyRef);
   private fade?: ReturnType<typeof setTimeout>;
   session = new Session();
   tab = 'Marché';
-  tabs = ['Marché', 'Location', 'Atelier', 'Messages', 'Favoris', 'Profil'];
   busy = false;
   error = '';
   notice = '';
@@ -84,8 +97,21 @@ export class App {
   stars = 5;
   work = '';
   mileage = 0;
-  part = false;
+  /** Atelier: parts of MS4 that fit the vehicle of the open appointment, and the one to quote. */
+  compatible: CompatiblePart[] = [];
+  partId = 0;
+  partQuantity = 1;
   opened = '';
+  /** Notifications of MS6: the unread count is shown in the header, the list on demand. */
+  unread = 0;
+  notices: Notice[] = [];
+  bell = false;
+  /** Report of the open listing: the one already sent, or the one being written. */
+  reported?: Report;
+  reason = 'FRAUDE';
+  reasonText = '';
+  reasons = reasons;
+  reasonKeys = Object.keys(reasons);
   threads: Thread[] = [];
   thread?: Thread;
   messages: Message[] = [];
@@ -95,8 +121,25 @@ export class App {
   label = label;
   when = when;
   stamp = stamp;
+  /** The moderation screen of MS6 is only offered to an administrator. */
+  get tabs() {
+    return [
+      'Marché',
+      'Location',
+      'Atelier',
+      'Pièces',
+      'Messages',
+      'Favoris',
+      'Profil',
+      ...(this.session.admin ? ['Modération'] : []),
+    ];
+  }
   get service() {
     return this.services.find((x) => x.id === this.serviceId);
+  }
+  /** Stock of the part chosen for the quote: the quantity cannot exceed it. */
+  get partStock() {
+    return this.compatible.find((p) => p.partId === Number(this.partId))?.stock ?? 1;
   }
   get filtered() {
     const term = this.search.toLowerCase().trim();
@@ -154,6 +197,9 @@ export class App {
       if (this.session.token && saved && saved !== this.tab && this.tabs.includes(saved))
         this.go(saved);
     });
+    // A notification raised by someone else (a shipped order, a decision) shows up by itself.
+    const poll = setInterval(() => this.countUnread(), 30_000);
+    this.destroyed.onDestroy(() => clearInterval(poll));
   }
   private api<T>(path: string, method = 'GET', body?: unknown) {
     return request<T>(this.session.token, path, method, body);
@@ -166,6 +212,7 @@ export class App {
     clearTimeout(this.fade);
     try {
       await action();
+      this.countUnread();
       this.notice = typeof success === 'function' ? success() : success;
       // A confirmation leaves by itself; an error stays until it is read and closed.
       if (this.notice) this.fade = setTimeout(() => this.dismiss(), 5000);
@@ -190,8 +237,54 @@ export class App {
     this.serviceId ||= this.services[0]?.id;
     if (!this.bookable.some((c) => c.id === this.carId)) this.carId = this.bookable[0]?.id || 0;
   }
+  // ---------- Notifications (MS6) ----------
+  /** Never shown as an error: without MS6 the header simply keeps its last count. */
+  private countUnread() {
+    if (!this.session.token) return;
+    this.api<{ nonLues: number }>('notifications/unread-count').then(
+      (result) => {
+        if (result.nonLues === this.unread) return;
+        this.unread = result.nonLues;
+        this.changes.markForCheck();
+      },
+      () => undefined,
+    );
+  }
+  toggleBell() {
+    if (this.bell) {
+      this.bell = false;
+      return;
+    }
+    this.run(async () => {
+      this.notices = await this.api<Notice[]>('notifications');
+      this.unread = this.notices.filter((n) => !n.lue).length;
+      this.bell = true;
+    });
+  }
+  /** Reading a notification opens the screen it is about. */
+  openNotice(notice: Notice) {
+    this.bell = false;
+    const tab = notice.ecran && this.tabs.includes(notice.ecran) ? notice.ecran : '';
+    const read = notice.lue
+      ? Promise.resolve()
+      : this.api('notifications/' + notice.id + '/read', 'PUT').then(
+          () => this.countUnread(),
+          () => undefined,
+        );
+    notice.lue = true;
+    read.then(() => tab && this.go(tab));
+  }
+  readAll() {
+    this.run(async () => {
+      await this.api('notifications/read-all', 'PUT');
+      this.notices = this.notices.map((n) => ({ ...n, lue: true }));
+      this.unread = 0;
+    });
+  }
+
   go(tab: string) {
     if (this.busy) return;
+    this.bell = false;
     if (tab !== this.tab) this.mine = false;
     this.tab = tab;
     sessionStorage.setItem(lastTab, tab);
@@ -216,15 +309,45 @@ export class App {
     });
   }
   view(car: Car) {
+    this.run(() => this.read(car.id));
+  }
+  private async read(id: number) {
+    this.offers = [];
+    this.history = undefined;
+    this.reported = undefined;
+    this.reasonText = '';
+    this.text = '';
+    this.selected = await this.api<Car>('listings/' + id);
+    this.amount = this.selected.prix;
+    this.offers = await this.api<Offer[]>('listings/' + id + '/offers');
+    this.history = await this.api<History>('listings/' + id + '/historique-entretien');
+    // Without MS6 the page still opens: only the state of a report already sent is unknown.
+    const mine = await this.api<Report[]>('reports').catch(() => []);
+    this.reported = mine.find((r) => r.annonceId === id && r.statut === 'EN_ATTENTE');
+  }
+  /** Opens a listing from another screen (the moderation of MS6), whatever its status. */
+  show(id: number) {
+    if (this.busy) return;
+    this.tab = 'Marché';
+    sessionStorage.setItem(lastTab, this.tab);
+    this.selected = undefined;
+    this.editing = undefined;
+    this.comparison = [];
     this.run(async () => {
-      this.offers = [];
-      this.history = undefined;
-      this.text = '';
-      this.amount = car.prix;
-      this.selected = await this.api<Car>('listings/' + car.id);
-      this.offers = await this.api<Offer[]>('listings/' + car.id + '/offers');
-      this.history = await this.api<History>('listings/' + car.id + '/historique-entretien');
+      await this.load();
+      await this.read(id);
     });
+  }
+  /** MS6 checks the listing in MS1, then keeps the report for the administrator. */
+  report(car: Car) {
+    this.run(async () => {
+      this.reported = await this.api<Report>('reports', 'POST', {
+        annonceId: car.id,
+        motif: this.reason,
+        description: this.reasonText.trim() || undefined,
+      });
+      this.reasonText = '';
+    }, 'Signalement envoyé à la modération.');
   }
   favorite(id: number) {
     this.run(async () => {
@@ -305,7 +428,7 @@ export class App {
           sessionStorage.setItem(lastTab, this.tab);
           this.selected = undefined;
           const thread = this.threads.find((t) => t.id === data.conversationId);
-          if (thread) await this.read(thread);
+          if (thread) await this.readThread(thread);
         } else this.offers = await this.api('listings/' + car.id + '/offers');
       },
       action === 'inspection'
@@ -323,7 +446,7 @@ export class App {
       this.offers = await this.api('listings/' + id + '/offers');
     }, 'Statut mis à jour.');
   }
-  async read(thread: Thread) {
+  async readThread(thread: Thread) {
     const result = await this.api<{ conversation?: { statut: string }; messages: Message[] }>(
       inbox + '/' + thread.id + '/messages',
     );
@@ -340,13 +463,13 @@ export class App {
     );
   }
   open(thread: Thread) {
-    this.run(() => this.read(thread));
+    this.run(() => this.readThread(thread));
   }
   send() {
     if (!this.text.trim()) return;
     this.run(async () => {
       await this.api(inbox + '/' + this.thread!.id + '/messages', 'POST', { contenu: this.text });
-      await this.read(this.thread!);
+      await this.readThread(this.thread!);
       this.threads = await this.api(inbox);
     });
   }
@@ -401,7 +524,29 @@ export class App {
     this.comment = '';
     this.work = '';
     this.mileage = b.mileageKm;
-    this.part = false;
+    this.compatible = [];
+    this.partId = 0;
+    this.partQuantity = 1;
+    const quoting = this.repair(b)?.status === 'SUBMITTED' && b.status === 'CONFIRMED';
+    if (this.opened && this.session.pro && quoting) this.loadParts(b);
+  }
+  /**
+   * Parts of MS4 in stock for the vehicle of the appointment: the garage adds one to its quote.
+   * Not an error when MS4 is away: the quote is then made of labour only.
+   */
+  private loadParts(b: Booking) {
+    if (!b.vehicleBrand) return;
+    const query = new URLSearchParams({ marque: b.vehicleBrand });
+    if (b.vehicleModel) query.set('modele', b.vehicleModel);
+    if (b.vehicleYear) query.set('annee', String(b.vehicleYear));
+    this.api<{ items: CompatiblePart[] }>('parts/compatible?' + query).then(
+      (result) => {
+        if (this.opened !== b.id) return;
+        this.compatible = result.items.filter((p) => p.stock > 0);
+        this.changes.markForCheck();
+      },
+      () => undefined,
+    );
   }
   update(b: Booking, action: string) {
     const url = 'appointments/' + b.id + '/';
@@ -412,7 +557,9 @@ export class App {
           break;
         case 'quote':
           await this.api(url + 'quote', 'POST', {
-            parts: this.part ? [{ partId: 102, quantity: 1 }] : [],
+            parts: Number(this.partId)
+              ? [{ partId: Number(this.partId), quantity: this.partQuantity }]
+              : [],
           });
           break;
         case 'accept':
