@@ -25,7 +25,7 @@ Ces comptes sont réservés à la démonstration locale. Utiliser deux profils d
 
 ![Marché Angular](Documentation/Screenshots/compose-market.png)
 
-[Accueil](Documentation/Screenshots/compose-welcome.png) · [Fiche véhicule](Documentation/Screenshots/compose-detail.png) · [Version mobile](Documentation/Screenshots/compose-mobile.png)
+[Accueil](Documentation/Screenshots/compose-welcome.png) · [Fiche véhicule](Documentation/Screenshots/compose-detail.png) · [Pièces détachées](Documentation/Screenshots/compose-parts.png) · [Modération](Documentation/Screenshots/compose-moderation.png) · [Version mobile](Documentation/Screenshots/compose-mobile.png)
 
 ## Parcours à présenter
 
@@ -40,7 +40,7 @@ Ces comptes sont réservés à la démonstration locale. Utiliser deux profils d
 9. Avec `admin`, ouvrir Location puis Réservations. Remettre le véhicule (état des lieux de départ, contrat signé), puis enregistrer le retour en décrivant un dommage. Avec `user`, Mes locations indique que la caution est retenue. Dans Mon parc, publier un véhicule pour AutoLoc Tunis, modifier un tarif ou bloquer une période d’entretien.
 10. Dans Pièces, avec `user`, choisir « BMW M3 2018 » dans Véhicule du marché : le catalogue ne garde que les pièces compatibles. Ouvrir une pièce, vérifier sa compatibilité avec une annonce (MS4 lit le véhicule dans MS1), l’ajouter au panier et commander. Dans Mes commandes, payer : la commande passe à « Payée » dès que MS4 reçoit l’événement de paiement de MS6, et le stock diminue.
 11. Avec `admin`, ouvrir Pièces puis Expéditions, saisir le transporteur et le numéro de suivi. Avec `user`, la cloche de l’en-tête compte une notification de plus : l’ouvrir mène à Pièces, où confirmer la réception. Dans Vendre, publier une offre, seule ou liée à l’une de ses annonces.
-12. Avec `user`, ouvrir une annonce du Marché et la signaler (« Signaler cette annonce »). Avec `admin`, ouvrir Modération : lire le signalement, voir l’annonce, puis la retirer ou rejeter le signalement. Un retrait sort l’annonce du Marché (MS1), désactive les pièces qui lui sont liées (MS4) et prévient le vendeur et l’auteur du signalement. L’onglet Statistiques résume les cinq modules de MS6.
+12. Avec `user`, ouvrir une annonce du Marché et la signaler (« Signaler cette annonce »). Avec `admin`, ouvrir Modération : lire le signalement, voir l’annonce, puis la retirer ou rejeter le signalement. Un retrait sort l’annonce du Marché (MS1), désactive les pièces qui lui sont liées (MS4) et prévient le vendeur et l’auteur du signalement ; le vendeur ne peut plus la remettre en ligne. L’onglet Statistiques résume les cinq modules de MS6.
 
 ## Vérifications
 
@@ -53,6 +53,8 @@ node scripts/verify.mjs --rental
 node scripts/verify.mjs --parts
 node scripts/verify.mjs --suspension
 ```
+
+Les tests unitaires se lancent sans la plateforme : `./mvnw test` dans le dossier de la Gateway, de MS1, MS2, MS3, MS4 ou MS5, `npm test` dans celui de MS6 et `npx ng test --watch=false` dans `Frontend`.
 
 | Outil | Accès |
 |---|---|
