@@ -1,0 +1,396 @@
+<small>PROFILS & PROFESSIONNELS</small>
+<h1>Mon espace<span>.</span></h1>
+<div class="row subnav">
+  @for (v of views; track v) {
+    <button [class.active]="view === v" [disabled]="shell.busy" (click)="open(v)">{{ v }}</button>
+  }
+</div>
+
+@if (view === 'Mon profil') {
+  <form class="panel grid two" (ngSubmit)="saveMe()" #meForm="ngForm">
+    <label>Prénom<input name="prenom" required maxlength="80" [(ngModel)]="draft.prenom" /></label>
+    <label>Nom<input name="nom" required maxlength="80" [(ngModel)]="draft.nom" /></label>
+    <label>Ville<input name="ville" maxlength="80" [(ngModel)]="draft.ville" /></label>
+    <label>Téléphone<input name="telephone" maxlength="30" [(ngModel)]="draft.telephone" /></label>
+    @if (me; as p) {
+      <p>
+        {{ p.email }} · profil n° {{ p.id }} ·
+        {{ p.typeCompte === 'PROFESSIONNEL' ? 'compte professionnel' : 'compte particulier' }}
+      </p>
+    } @else {
+      <p>Complétez votre profil pour enregistrer vos véhicules ou devenir professionnel.</p>
+    }
+    <button class="primary" [disabled]="shell.busy || meForm.invalid">
+      {{ me ? 'Enregistrer' : 'Créer mon profil' }}
+    </button>
+  </form>
+} @else if (view === 'Mes véhicules') {
+  <div class="grid two">
+    <div>
+      @for (v of vehicles; track v.id) {
+        <section class="panel stack">
+          <h3>{{ v.marque }} {{ v.modele }}</h3>
+          <p>
+            {{ v.immatriculation }}{{ v.annee ? ' · ' + v.annee : '' }}
+            {{ v.kilometrage != null ? ' · ' + v.kilometrage + ' km' : '' }}
+          </p>
+          <div class="row">
+            <button (click)="editCar(v)">Modifier</button>
+            <button (click)="removeCar(v)">Retirer</button>
+          </div>
+        </section>
+      } @empty {
+        <p>Ajoutez votre véhicule pour le retrouver ici.</p>
+      }
+    </div>
+    <form class="panel stack" (ngSubmit)="saveCar()" #carForm="ngForm">
+      <h2>{{ car.id ? 'Modifier le véhicule' : 'Ajouter un véhicule' }}</h2>
+      <label
+        >Immatriculation<input
+          name="plate"
+          required
+          maxlength="20"
+          placeholder="215 TU 4821"
+          [(ngModel)]="car.immatriculation"
+      /></label>
+      <label>Marque<input name="brand" required maxlength="60" [(ngModel)]="car.marque" /></label>
+      <label>Modèle<input name="model" required maxlength="60" [(ngModel)]="car.modele" /></label>
+      <label
+        >Année<input name="year" type="number" min="1950" max="2100" [(ngModel)]="car.annee"
+      /></label>
+      <label
+        >Kilométrage<input name="km" type="number" min="0" [(ngModel)]="car.kilometrage"
+      /></label>
+      <label
+        >Numéro de série (VIN, facultatif)<input name="vin" maxlength="17" [(ngModel)]="car.vin"
+      /></label>
+      <div class="row">
+        <button class="primary" [disabled]="shell.busy || carForm.invalid">Enregistrer</button>
+        @if (car.id) {
+          <button type="button" (click)="editCar()">Annuler</button>
+        }
+      </div>
+    </form>
+  </div>
+} @else if (view === 'Espace pro') {
+  @if (!me) {
+    <p class="panel">Créez d’abord votre profil dans « Mon profil ».</p>
+  } @else if (!pro || proEditing) {
+    <form class="panel grid two" (ngSubmit)="savePro()" #proFormRef="ngForm">
+      <label
+        >Raison sociale<input
+          name="name"
+          required
+          maxlength="150"
+          [(ngModel)]="proForm.raisonSociale"
+      /></label>
+      <label
+        >Activité<select name="type" required [(ngModel)]="proForm.type">
+          @for (t of typeKeys; track t) {
+            <option [value]="t">{{ types[t] }}</option>
+          }
+        </select></label
+      >
+      <label>Adresse<input name="address" maxlength="255" [(ngModel)]="proForm.adresse" /></label>
+      <label>Ville<input name="city" required maxlength="80" [(ngModel)]="proForm.ville" /></label>
+      <label
+        >Téléphone<input name="phone" maxlength="30" [(ngModel)]="proForm.telephone"
+      /></label>
+      <label
+        >Position sur la carte<select
+          name="place"
+          aria-label="Placer dans une ville"
+          #placeAt
+          (change)="place(placeAt.value)"
+        >
+          <option value="">Placer dans une ville…</option>
+          @for (c of cities; track c) {
+            <option [value]="c">{{ c }}</option>
+          }
+        </select></label
+      >
+      <label
+        >Latitude<input name="lat" type="number" step="any" [(ngModel)]="proForm.latitude"
+      /></label>
+      <label
+        >Longitude<input name="lng" type="number" step="any" [(ngModel)]="proForm.longitude"
+      /></label>
+      <label
+        >Description<textarea
+          name="description"
+          maxlength="1000"
+          [(ngModel)]="proForm.description"
+        ></textarea>
+      </label>
+      <div class="row">
+        <button class="primary" [disabled]="shell.busy || proFormRef.invalid">
+          {{ pro ? 'Enregistrer' : 'Créer mon profil professionnel' }}
+        </button>
+        @if (pro) {
+          <button type="button" (click)="proEditing = false">Annuler</button>
+        }
+      </div>
+    </form>
+    @if (!pro) {
+      <p>
+        Concessionnaires, agences de location, garages et vendeurs de pièces partagent ce profil. Un
+        administrateur le vérifie à partir de vos justificatifs.
+      </p>
+    }
+  } @else {
+    <div class="panel stack">
+      <div class="heading">
+        <div>
+          <small>{{ types[pro.type] }} · {{ pro.ville }}</small>
+          <h2>{{ pro.raisonSociale }}</h2>
+        </div>
+        <span class="badge" [attr.data-status]="pro.statut">{{ statuses[pro.statut] }}</span>
+      </div>
+      <p>
+        {{ pro.nombreAvis ? '★ ' + pro.noteMoyenne + ' / 5 · ' + pro.nombreAvis + ' avis' : 'Pas encore d’avis' }}
+        {{ pro.adresse ? ' · ' + pro.adresse : '' }}
+      </p>
+      @if (pro.statut === 'EN_ATTENTE') {
+        <p>
+          {{
+            pro.documents.length
+              ? 'Votre dossier est en cours de vérification.'
+              : 'Déposez au moins un justificatif pour être vérifié.'
+          }}
+        </p>
+      } @else if (pro.statut === 'REJETE') {
+        <p>Dossier rejeté : {{ pro.motifDecision }}. Déposez un nouveau justificatif.</p>
+      } @else if (pro.statut === 'SUSPENDU') {
+        <p>Profil suspendu : {{ pro.motifDecision }}</p>
+      }
+      <div class="row"><button (click)="proEditing = true">Modifier mes informations</button></div>
+    </div>
+    <div class="grid two">
+      <div class="panel stack">
+        <h2>Justificatifs</h2>
+        @for (d of pro.documents; track d.id) {
+          <div class="heading line">
+            <span
+              ><b>{{ docs[d.type] }}</b> · {{ d.nomFichier }}</span
+            >
+            <button (click)="openDocument(d)">Ouvrir</button>
+          </div>
+        } @empty {
+          <p>Aucun document déposé.</p>
+        }
+        <label
+          >Type de document<select [(ngModel)]="docType">
+            @for (t of docKeys; track t) {
+              <option [value]="t">{{ docs[t] }}</option>
+            }
+          </select></label
+        >
+        <input
+          #fileInput
+          type="file"
+          aria-label="Fichier"
+          accept=".pdf,.jpg,.jpeg,.png"
+          (change)="pick($event)"
+        />
+        <button class="primary" [disabled]="shell.busy || !file" (click)="upload(fileInput)">
+          Déposer le justificatif
+        </button>
+        <p>PDF, JPEG ou PNG · 10 Mo maximum</p>
+      </div>
+      <div class="panel stack">
+        <h2>Horaires d’ouverture</h2>
+        @for (d of days; track d.jour) {
+          <div class="hours">
+            <label class="check"><input type="checkbox" [(ngModel)]="d.open" />{{ d.label }}</label>
+            <input
+              type="time"
+              [attr.aria-label]="'Ouverture ' + d.label"
+              [disabled]="!d.open"
+              [(ngModel)]="d.ouverture"
+            />
+            <input
+              type="time"
+              [attr.aria-label]="'Fermeture ' + d.label"
+              [disabled]="!d.open"
+              [(ngModel)]="d.fermeture"
+            />
+          </div>
+        }
+        <button [disabled]="shell.busy" (click)="saveHours()">Enregistrer les horaires</button>
+      </div>
+    </div>
+    <div class="panel stack">
+      <h2>Promotions</h2>
+      @for (p of pro.promotions; track p.id) {
+        <div class="heading line">
+          <span>
+            <b>{{ p.titre }}</b>
+            {{ p.pourcentageRemise ? ' · -' + p.pourcentageRemise + ' %' : '' }} · du {{ p.debut }} au
+            {{ p.fin }} · {{ p.enCours ? 'en cours' : p.active ? 'programmée' : 'désactivée' }}
+          </span>
+          <span class="row">
+            <button (click)="promotion('toggle', p)">{{ p.active ? 'Désactiver' : 'Activer' }}</button>
+            <button (click)="promotion('delete', p)">Supprimer</button>
+          </span>
+        </div>
+      } @empty {
+        <p>Aucune promotion publiée.</p>
+      }
+      <form class="grid two line" (ngSubmit)="promotion('add')" #promoForm="ngForm">
+        <label
+          >Titre<input
+            name="title"
+            required
+            maxlength="120"
+            placeholder="-20 % sur la vidange"
+            [(ngModel)]="promo.titre"
+        /></label>
+        <label
+          >Remise (%)<input
+            name="discount"
+            type="number"
+            min="1"
+            max="100"
+            [(ngModel)]="promo.pourcentageRemise"
+        /></label>
+        <label>Début<input name="start" type="date" required [(ngModel)]="promo.debut" /></label>
+        <label>Fin<input name="end" type="date" required [(ngModel)]="promo.fin" /></label>
+        <label
+          >Description<input name="details" maxlength="500" [(ngModel)]="promo.description"
+        /></label>
+        <button class="primary" [disabled]="shell.busy || promoForm.invalid">Publier la promotion</button>
+      </form>
+    </div>
+  }
+} @else if (view === 'Trouver un pro') {
+  <div class="filter">
+    <input
+      aria-label="Ville"
+      placeholder="Ville (Tunis, Sousse…)"
+      [(ngModel)]="filters.ville"
+      (keyup.enter)="search()"
+    />
+    <select aria-label="Activité" [(ngModel)]="filters.type" (change)="search()">
+      <option value="">Toutes les activités</option>
+      @for (t of typeKeys; track t) {
+        <option [value]="t">{{ types[t] }}</option>
+      }
+    </select>
+    <select aria-label="À proximité" [(ngModel)]="filters.around" (change)="search()">
+      <option value="">Sans critère de distance</option>
+      <option value="me">Autour de moi</option>
+      @for (c of cities; track c) {
+        <option [value]="c">Autour de {{ c }}</option>
+      }
+    </select>
+  </div>
+  <div class="heading results">
+    <b>{{ results.length }} professionnel{{ results.length > 1 ? 's' : '' }} vérifié{{ results.length > 1 ? 's' : '' }}</b>
+    <span class="row">
+      @if (filters.around) {
+        <select aria-label="Rayon" [(ngModel)]="filters.radiusKm" (change)="search()">
+          @for (r of [5, 20, 50, 150, 500]; track r) {
+            <option [ngValue]="r">{{ r }} km</option>
+          }
+        </select>
+      }
+      <button [disabled]="shell.busy" (click)="search()">Rechercher</button>
+    </span>
+  </div>
+  <div class="grid two">
+    <div>
+      @for (r of results; track r.id) {
+        <button class="panel entry" (click)="showPro(r.id)">
+          <small>{{ types[r.type] }} · {{ r.ville }}</small>
+          <h3>{{ r.raisonSociale }}</h3>
+          <p>
+            {{ r.nombreAvis ? '★ ' + r.noteMoyenne + ' / 5 (' + r.nombreAvis + ' avis)' : 'Pas encore d’avis' }}
+            {{ r.distanceKm != null ? ' · à ' + r.distanceKm + ' km' : '' }}
+          </p>
+        </button>
+      } @empty {
+        <p>Aucun professionnel vérifié ne correspond à cette recherche.</p>
+      }
+    </div>
+    @if (detail; as p) {
+      <div class="panel stack">
+        <small>{{ types[p.type] }} · {{ p.ville }}</small>
+        <h2>{{ p.raisonSociale }}</h2>
+        <p>{{ p.description }}</p>
+        <p>{{ p.adresse }}{{ p.telephone ? ' · ' + p.telephone : '' }}</p>
+        @if (p.horaires.length) {
+          <h3>Horaires</h3>
+          @for (d of week; track d.jour) {
+            <p>{{ d.label }} · {{ hours(p, d.jour) }}</p>
+          }
+        }
+        @for (promo of p.promotions; track promo.id) {
+          @if (promo.enCours) {
+            <div class="line">
+              <b>{{ promo.titre }}</b>
+              <p>{{ promo.description }} · jusqu’au {{ promo.fin }}</p>
+            </div>
+          }
+        }
+      </div>
+    }
+  </div>
+} @else {
+  <div class="stack">
+    @for (p of all; track p.id) {
+      <section class="panel stack">
+        <div class="heading">
+          <div>
+            <small>{{ types[p.type] }} · {{ p.ville }} · n° {{ p.id }}</small>
+            <h3>{{ p.raisonSociale }}</h3>
+          </div>
+          <span class="badge" [attr.data-status]="p.statut">{{ statuses[p.statut] }}</span>
+        </div>
+        @if (p.motifDecision) {
+          <p>Motif : {{ p.motifDecision }}</p>
+        }
+        @for (d of p.documents; track d.id) {
+          <div class="heading line">
+            <span
+              ><b>{{ docs[d.type] }}</b> · {{ d.nomFichier }}</span
+            >
+            <button (click)="openDocument(d)">Ouvrir</button>
+          </div>
+        }
+        @if (p.statut !== 'REJETE') {
+          <div class="row">
+            <input
+              [attr.aria-label]="'Motif pour ' + p.raisonSociale"
+              placeholder="Motif (obligatoire pour rejeter ou suspendre)"
+              maxlength="500"
+              [(ngModel)]="motifs[p.id]"
+            />
+            @if (p.statut === 'EN_ATTENTE') {
+              <button
+                class="primary"
+                [disabled]="shell.busy || !p.documents.length"
+                [title]="p.documents.length ? '' : 'Aucun justificatif déposé'"
+                (click)="decide(p, 'VERIFIE')"
+              >
+                Vérifier
+              </button>
+              <button [disabled]="shell.busy || !motifs[p.id]" (click)="decide(p, 'REJETE')">
+                Rejeter
+              </button>
+            } @else if (p.statut === 'VERIFIE') {
+              <button [disabled]="shell.busy || !motifs[p.id]" (click)="decide(p, 'SUSPENDU')">
+                Suspendre
+              </button>
+            } @else {
+              <button class="primary" [disabled]="shell.busy" (click)="decide(p, 'VERIFIE')">
+                Réactiver
+              </button>
+            }
+          </div>
+        }
+      </section>
+    } @empty {
+      <p>Aucun professionnel enregistré.</p>
+    }
+  </div>
+}

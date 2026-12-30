@@ -12,6 +12,7 @@
     "node": ">=18"
   },
   "dependencies": {
+    "amqplib": "^0.10.9",
     "cors": "^2.8.6",
     "dotenv": "^18.0.10",
     "eureka-js-client": "^4.5.0",

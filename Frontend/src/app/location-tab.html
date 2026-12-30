@@ -1,0 +1,387 @@
+<small>LOCATION DE VÉHICULES</small>
+<h1>Louer<span>.</span></h1>
+<div class="row subnav">
+  @for (v of views; track v) {
+    <button [class.active]="view === v" [disabled]="shell.busy" (click)="open(v)">{{ v }}</button>
+  }
+</div>
+
+@if (view === 'Louer') {
+  <form class="panel searchbar" (ngSubmit)="find()" #searchForm="ngForm">
+    <label
+      >Ville<select name="city" required [(ngModel)]="search.ville">
+        @for (c of cities; track c) {
+          <option [value]="c">{{ c }}</option>
+        }
+      </select></label
+    >
+    <label
+      >Du<input name="from" type="date" required [min]="today" [(ngModel)]="search.du"
+    /></label>
+    <label
+      >Au<input name="to" type="date" required [min]="search.du || today" [(ngModel)]="search.au"
+    /></label>
+    <label
+      >Catégorie<select name="category" [(ngModel)]="search.categorie">
+        <option value="">Toutes</option>
+        @for (c of categoryKeys; track c) {
+          <option [value]="c">{{ categories[c] }}</option>
+        }
+      </select></label
+    >
+    <button class="primary" [disabled]="shell.busy || searchForm.invalid || !days">
+      Voir les disponibilités
+    </button>
+  </form>
+  <p>
+    @if (!days) {
+      Choisissez une date de retour postérieure à la date de départ.
+    } @else if (searched) {
+      {{ cars.length }} véhicule{{ cars.length > 1 ? 's' : '' }} disponible{{ cars.length > 1 ? 's' : '' }}
+      à {{ search.ville }} pour {{ days }} jour{{ days > 1 ? 's' : '' }}.
+    } @else {
+      Tout le parc en location. Lancez la recherche pour ne voir que les véhicules libres à vos dates.
+    }
+  </p>
+  <div class="grid two">
+    <div>
+      @for (car of cars; track car.id) {
+        <button class="panel entry" [class.active]="chosen?.id === car.id" (click)="pick(car)">
+          <small>{{ categories[car.categorie] }} · {{ car.ville }} · {{ car.nbPlaces }} places</small>
+          <h3>{{ car.marque }} {{ car.modele }} {{ car.annee }}</h3>
+          @if (car.tarif; as t) {
+            <p>
+              {{ tnd(t.prixJour) }} / jour · {{ tnd(t.prixSemaine) }} / semaine ·
+              {{ t.kmInclusParJour }} km inclus par jour
+            </p>
+          }
+        </button>
+      } @empty {
+        <p class="panel">
+          {{ searched ? 'Aucun véhicule libre pour ces critères. Essayez d’autres dates.' : 'Aucun véhicule en location pour le moment.' }}
+        </p>
+      }
+    </div>
+    @if (chosen; as car) {
+      <div class="panel stack">
+        <small>{{ categories[car.categorie] }} · {{ car.ville }}</small>
+        <h2>{{ car.marque }} {{ car.modele }}</h2>
+        <p>
+          @if (agency; as a) {
+            Agence : <b>{{ a.nom }}</b> · {{ a.ville }}{{ a.verified ? ' · vérifiée par AutoWorld' : '' }}
+          } @else {
+            Agence n° {{ car.agenceId }}
+          }
+        </p>
+        @if (car.tarif; as t) {
+          <div class="line">
+            <p>Du {{ search.du }} au {{ search.au }} · {{ days }} jour{{ days > 1 ? 's' : '' }}</p>
+            <strong>{{ tnd(estimate(car)) }}</strong>
+            <p>
+              + caution de {{ tnd(t.caution) }}, bloquée au paiement et libérée au retour sans
+              dommage.
+            </p>
+          </div>
+        }
+        <button
+          class="primary"
+          [disabled]="shell.busy || !days || !searched"
+          [title]="searched ? '' : 'Vérifiez d’abord les disponibilités'"
+          (click)="book(car)"
+        >
+          Réserver
+        </button>
+        @if (!searched) {
+          <p>Cliquez sur « Voir les disponibilités » pour réserver ce véhicule à vos dates.</p>
+        }
+      </div>
+    }
+  </div>
+} @else if (view === 'Mes locations') {
+  <div class="stack">
+    @for (r of mine; track r.id) {
+      <section class="panel stack">
+        <div class="heading">
+          <div>
+            <small>Réservation n° {{ r.id }} · du {{ r.dateDebut }} au {{ r.dateFin }}</small>
+            <h3>{{ label(r.vehiculeId) }}</h3>
+          </div>
+          <span class="badge" [attr.data-status]="r.statut">{{ statuses[r.statut] }}</span>
+        </div>
+        <p>
+          Location : <b>{{ tnd(r.montantTotal) }}</b>
+          @if (paymentOf(r); as p) {
+            · caution : {{ tnd(p.caution) }}
+            @if (p.statut === 'COMPLETED') {
+              · payé ({{ p.reference }})
+            } @else if (p.statut === 'REFUNDED') {
+              · remboursé
+            }
+          }
+        </p>
+        @if (paymentOf(r); as p) {
+          @if (p.cautionStatut === 'RETENUE') {
+            <p class="line"><b>Caution retenue.</b> Dommages constatés : {{ p.motifRetenue }}</p>
+          }
+        }
+        @if (r.contrat; as c) {
+          <p>Contrat {{ c.numero }}{{ c.signe ? ' · signé' : '' }}</p>
+        }
+        @for (e of r.etatsDesLieux; track e.id) {
+          <p>
+            {{ e.type === 'DEPART' ? 'Départ' : 'Retour' }} : {{ e.kilometrage }} km · carburant
+            {{ e.niveauCarburant }} %{{ e.dommages ? ' · ' + e.dommages : '' }}
+          </p>
+        }
+        @if (r.statut === 'EN_ATTENTE_PAIEMENT') {
+          <div class="row">
+            @if (r.paiementId) {
+              <select [attr.aria-label]="'Moyen de paiement pour la réservation ' + r.id" [(ngModel)]="method">
+                @for (m of methodKeys; track m) {
+                  <option [value]="m">{{ methods[m] }}</option>
+                }
+              </select>
+              <button class="primary" [disabled]="shell.busy" (click)="pay(r)">
+                Payer {{ tnd(paymentOf(r)?.total ?? r.montantTotal) }}
+              </button>
+            } @else {
+              <span>Paiement en préparation…</span>
+              <button [disabled]="shell.busy" (click)="refresh()">Actualiser</button>
+            }
+            <button [disabled]="shell.busy" (click)="cancel(r)">Annuler</button>
+          </div>
+        } @else if (r.statut === 'CONFIRMEE') {
+          <div class="row">
+            <button [disabled]="shell.busy" (click)="cancel(r)">Annuler et être remboursé</button>
+          </div>
+        }
+      </section>
+    } @empty {
+      <p class="panel">Vos locations apparaîtront ici. Trouvez un véhicule dans « Louer ».</p>
+    }
+  </div>
+} @else if (view === 'Réservations') {
+  <div class="row">
+    <label
+      >Statut<select aria-label="Filtrer par statut" [(ngModel)]="statusFilter">
+        <option value="">Toutes</option>
+        @for (s of statusKeys; track s) {
+          <option [value]="s">{{ statuses[s] }}</option>
+        }
+      </select></label
+    >
+  </div>
+  <div class="grid two">
+    <div>
+      @for (r of shownBookings; track r.id) {
+        <section class="panel stack">
+          <div class="heading">
+            <div>
+              <small>n° {{ r.id }} · client {{ r.clientId }} · du {{ r.dateDebut }} au {{ r.dateFin }}</small>
+              <h3>{{ label(r.vehiculeId) }}</h3>
+            </div>
+            <span class="badge" [attr.data-status]="r.statut">{{ statuses[r.statut] }}</span>
+          </div>
+          <p>
+            {{ tnd(r.montantTotal) }}{{ r.contrat ? ' · contrat ' + r.contrat.numero : '' }}
+          </p>
+          @for (e of r.etatsDesLieux; track e.id) {
+            <p>
+              {{ e.type === 'DEPART' ? 'Départ' : 'Retour' }} : {{ e.kilometrage }} km · carburant
+              {{ e.niveauCarburant }} %{{ e.dommages ? ' · ' + e.dommages : '' }}
+            </p>
+          }
+          <div class="row">
+            @if (r.statut === 'CONFIRMEE') {
+              <button class="primary" [disabled]="shell.busy" (click)="inspect(r)">
+                Remettre le véhicule
+              </button>
+            } @else if (r.statut === 'EN_COURS') {
+              <button class="primary" [disabled]="shell.busy" (click)="inspect(r)">
+                Enregistrer le retour
+              </button>
+            }
+            @if (r.statut === 'EN_ATTENTE_PAIEMENT' || r.statut === 'CONFIRMEE') {
+              <button [disabled]="shell.busy" (click)="refuse(r)">Refuser</button>
+            }
+          </div>
+        </section>
+      } @empty {
+        <p class="panel">Aucune réservation{{ statusFilter ? ' avec ce statut' : '' }}.</p>
+      }
+    </div>
+    @if (inspecting; as r) {
+      <form class="panel stack" (ngSubmit)="saveInspection()" #inspectionForm="ngForm">
+        <small>Réservation n° {{ r.id }} · {{ label(r.vehiculeId) }}</small>
+        <h2>{{ r.statut === 'EN_COURS' ? 'État des lieux de retour' : 'État des lieux de départ' }}</h2>
+        <label
+          >Kilométrage<input
+            name="km"
+            type="number"
+            min="0"
+            required
+            [(ngModel)]="inspection.kilometrage"
+        /></label>
+        <label
+          >Carburant (%)<input
+            name="fuel"
+            type="number"
+            min="0"
+            max="100"
+            required
+            [(ngModel)]="inspection.niveauCarburant"
+        /></label>
+        <label
+          >{{ r.statut === 'EN_COURS' ? 'Dommages constatés (laisser vide si aucun)' : 'Remarques (facultatif)' }}
+          <textarea name="damage" maxlength="1000" [(ngModel)]="inspection.dommages"></textarea>
+        </label>
+        <div class="row">
+          <button class="primary" [disabled]="shell.busy || inspectionForm.invalid">Enregistrer</button>
+          <button type="button" (click)="inspect()">Fermer</button>
+        </div>
+      </form>
+    }
+  </div>
+} @else {
+  @if (!agencies.length) {
+    <p class="panel">
+      {{
+        shell.session.admin
+          ? 'Aucune agence de location vérifiée dans MS5.'
+          : 'Votre parc s’ouvre dès que votre agence de location est vérifiée. Créez-la dans Profil › Espace pro.'
+      }}
+    </p>
+  }
+  <div class="grid two">
+    <div>
+      @for (car of myFleet; track car.id) {
+        <section class="panel stack">
+          <div class="heading">
+            <div>
+              <small>{{ agencyName(car.agenceId) }} · {{ categories[car.categorie] }} · {{ car.ville }}</small>
+              <h3>{{ car.marque }} {{ car.modele }} {{ car.annee }}</h3>
+            </div>
+            <span class="badge" [attr.data-status]="car.actif ? 'CONFIRMEE' : 'ANNULEE'">
+              {{ car.actif ? 'En location' : 'Retiré' }}
+            </span>
+          </div>
+          <p>
+            @if (car.tarif; as t) {
+              {{ tnd(t.prixJour) }} / jour · {{ tnd(t.prixSemaine) }} / semaine · caution
+              {{ tnd(t.caution) }}
+            } @else {
+              Sans tarif : ce véhicule n’apparaît pas dans la recherche.
+            }
+          </p>
+          <div class="row">
+            <button [disabled]="shell.busy" (click)="edit(car)">Modifier</button>
+            <button [disabled]="shell.busy" (click)="plan(car)">Indisponibilités</button>
+            <button [disabled]="shell.busy" (click)="toggle(car)">
+              {{ car.actif ? 'Retirer' : 'Remettre en location' }}
+            </button>
+          </div>
+        </section>
+      } @empty {
+        <p class="panel">Aucun véhicule dans ce parc.</p>
+      }
+    </div>
+    @if (planning; as car) {
+      <div class="panel stack">
+        <small>{{ car.marque }} {{ car.modele }}</small>
+        <h2>Indisponibilités</h2>
+        @for (u of unavailabilities; track u.id) {
+          <div class="heading line">
+            <span
+              ><b>{{ u.motif }}</b> · du {{ u.debut }} au {{ u.fin }}</span
+            >
+            <button [disabled]="shell.busy" (click)="removeBlock(u)">Retirer</button>
+          </div>
+        } @empty {
+          <p>Aucune période bloquée.</p>
+        }
+        <form class="stack" (ngSubmit)="addBlock()" #blockForm="ngForm">
+          <label
+            >Du<input name="blockFrom" type="date" required [(ngModel)]="block.debut"
+          /></label>
+          <label
+            >Au<input name="blockTo" type="date" required [min]="block.debut" [(ngModel)]="block.fin"
+          /></label>
+          <label
+            >Motif<input
+              name="reason"
+              required
+              maxlength="200"
+              placeholder="Entretien, panne…"
+              [(ngModel)]="block.motif"
+          /></label>
+          <div class="row">
+            <button class="primary" [disabled]="shell.busy || blockForm.invalid">Bloquer</button>
+            <button type="button" (click)="edit()">Fermer</button>
+          </div>
+        </form>
+      </div>
+    } @else if (agencies.length) {
+      <form class="panel stack" (ngSubmit)="save()" #carForm="ngForm">
+        <h2>{{ form.id ? 'Modifier le véhicule' : 'Publier un véhicule' }}</h2>
+        <label
+          >Agence<select name="agency" required [disabled]="!!form.id" [(ngModel)]="form.agenceId">
+            @for (a of agencies; track a.id) {
+              <option [ngValue]="a.id">{{ a.raisonSociale }} · {{ a.ville }}</option>
+            }
+          </select></label
+        >
+        <label>Marque<input name="brand" required maxlength="60" [(ngModel)]="form.marque" /></label>
+        <label>Modèle<input name="model" required maxlength="60" [(ngModel)]="form.modele" /></label>
+        <label
+          >Année<input name="year" type="number" min="1990" max="2100" required [(ngModel)]="form.annee"
+        /></label>
+        <label
+          >Catégorie<select name="carCategory" required [(ngModel)]="form.categorie">
+            @for (c of categoryKeys; track c) {
+              <option [value]="c">{{ categories[c] }}</option>
+            }
+          </select></label
+        >
+        <label
+          >Places<input name="seats" type="number" min="1" max="60" required [(ngModel)]="form.nbPlaces"
+        /></label>
+        <label>Ville<input name="carCity" required maxlength="80" [(ngModel)]="form.ville" /></label>
+        <label
+          >Prix par jour (TND)<input
+            name="perDay"
+            type="number"
+            min="1"
+            required
+            [(ngModel)]="form.prixJour"
+        /></label>
+        <label
+          >Prix par semaine (TND)<input
+            name="perWeek"
+            type="number"
+            min="1"
+            required
+            [(ngModel)]="form.prixSemaine"
+        /></label>
+        <label
+          >Caution (TND)<input name="deposit" type="number" min="0" required [(ngModel)]="form.caution"
+        /></label>
+        <label
+          >Kilomètres inclus par jour<input
+            name="kmPerDay"
+            type="number"
+            min="0"
+            required
+            [(ngModel)]="form.kmInclusParJour"
+        /></label>
+        <div class="row">
+          <button class="primary" [disabled]="shell.busy || carForm.invalid">
+            {{ form.id ? 'Enregistrer' : 'Publier' }}
+          </button>
+          @if (form.id) {
+            <button type="button" (click)="edit()">Annuler</button>
+          }
+        </div>
+      </form>
+    }
+  </div>
+}

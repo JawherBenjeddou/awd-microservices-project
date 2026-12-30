@@ -23,4 +23,8 @@ module.exports = {
     .filter(Boolean),
   // Optional: address other services use to reach this instance.
   instanceHost: process.env.INSTANCE_HOST || null,
+  // RabbitMQ broker used for the asynchronous events of the Spring Boot services.
+  rabbitmqUrl: process.env.RABBITMQ_URL || 'amqp://guest:guest@localhost:5672',
+  // Optional: fixed address of MS1, used instead of Eureka (e.g. http://localhost:8081).
+  vehicleSalesUrl: process.env.VEHICLE_SALES_URL || null,
 };

@@ -1,12 +1,84 @@
 # AutoWorld
 
-**AutoWorld — Tout l'automobile, sur une seule plateforme**
+Marché automobile, location, atelier de réparation et professionnels vérifiés · Projet AWD, ESPRIT 2026–2027
 
-AutoWorld is a microservices platform built with Spring Boot and Spring Cloud for the AWD module
-at ESPRIT (2026-2027). It covers vehicle sales, rental, repair, spare parts and professional
-profiles, plus a shared interaction service.
+La version intégrée se trouve sur `master`. Jawher Benjeddou réalise la vente de véhicules (MS1) et la messagerie de MS6. Azmi Ghabi réalise la réparation et l’entretien (MS3) et les avis de MS6. Jihen Bjaoui réalise la location de véhicules (MS2) et les paiements de MS6. Nader Ayedi réalise les profils et les professionnels (MS5). Les pièces nécessaires au parcours atelier utilisent leur propre base. Les autres fonctionnalités métier de l’équipe restent à intégrer.
 
-Repository name convention: `autoworld-<classe>-<groupe>`.
+## Lancement de la démonstration
+
+Avec Docker Desktop en mode conteneurs Linux ou Docker Engine et le plugin Compose, exécuter ces commandes à la racine du dépôt. Elles construisent les images à partir des sources, avec accès à Maven Central et npm depuis Docker. Chaque image est construite une fois et son tag est réutilisé pour les répliques.
+
+```sh
+docker compose build config eureka1 profiles parts rental interactions sales repair gateway frontend
+docker compose up -d --no-build --wait --wait-timeout 600
+docker compose ps
+```
+
+Ouvrir **[AutoWorld](http://localhost:4200)** avec le nom d’hôte `localhost` pour respecter l’origine déclarée dans Keycloak. La première construction et le démarrage initial peuvent prendre plusieurs minutes. Les ports des API métier et des bases restent internes. Les ports publiés sont liés à la boucle locale.
+
+| Compte de démonstration | Mot de passe | Utilisation |
+|---|---|---|
+| `user` | `password` | Acheteur, locataire et client de l’atelier, profil n° 2 |
+| `admin` | `admin` | Vendeur des trois annonces initiales, propriétaire du garage Atelier Atlas et administrateur, profil n° 1. Gère aussi le parc et les réservations de l’agence AutoLoc Tunis |
+
+Ces comptes sont réservés à la démonstration locale. Utiliser deux profils de navigateur distincts pour garder les deux sessions ouvertes. Le compte technique de la console Keycloak est distinct du compte métier. Les mots de passe de démonstration, HTTP, Keycloak en mode développement et le flux de test par mot de passe sont à remplacer avant une exposition publique.
+
+![Marché Angular](Documentation/Screenshots/compose-market.png)
+
+[Accueil](Documentation/Screenshots/compose-welcome.png) · [Fiche véhicule](Documentation/Screenshots/compose-detail.png) · [Version mobile](Documentation/Screenshots/compose-mobile.png)
+
+## Parcours à présenter
+
+1. Avec `user`, rechercher un modèle, l’ajouter aux favoris et comparer deux ou trois voitures. Ouvrir une fiche, consulter le carnet et écrire au vendeur. Faire une offre entre 70 % et 100 % du prix négociable.
+2. Avec `admin`, ouvrir Messages et vérifier la notification RabbitMQ. Accepter une offre depuis la fiche, puis confirmer la vente pour archiver les conversations. Une vente est bloquée si des travaux sont en cours.
+3. Dans Atelier, avec `user`, choisir un véhicule encore disponible, une prestation, une date et un créneau. Indiquer le motif et réserver.
+4. Avec `admin`, ouvrir le rendez-vous et établir le devis. Cocher le filtre à huile pour consulter le stock et le prix dans MS4. Revenir sur Atelier avec `user` et accepter le devis.
+5. Avec `admin`, actualiser en cliquant sur Atelier, démarrer les travaux, puis enregistrer le kilométrage et l’intervention. Avec `user`, revenir sur Atelier et publier un avis. Un deuxième avis sur le même rendez-vous est rejeté.
+6. Dans Profil, avec `user`, modifier son profil, ajouter un véhicule, puis créer un profil professionnel dans Espace pro et déposer un justificatif. Dans Trouver un pro, chercher autour de Tunis : la note d’Atelier Atlas tient compte de l’avis publié à l’étape 5.
+7. Avec `admin`, ouvrir Profil puis Vérifications. Ouvrir le justificatif et vérifier le dossier. Suspendre Garage du Port avec un motif : ses prestations disparaissent de l’Atelier. Le réactiver pour les retrouver.
+8. Dans Location, avec `user`, choisir une ville et des dates, puis voir les disponibilités. Ouvrir un véhicule : l’agence affichée vient de MS5. Réserver, puis payer dans Mes locations : la réservation passe à « Confirmée » dès que MS2 reçoit l’événement de paiement de MS6.
+9. Avec `admin`, ouvrir Location puis Réservations. Remettre le véhicule (état des lieux de départ, contrat signé), puis enregistrer le retour en décrivant un dommage. Avec `user`, Mes locations indique que la caution est retenue. Dans Mon parc, publier un véhicule pour AutoLoc Tunis, modifier un tarif ou bloquer une période d’entretien.
+
+## Vérifications
+
+Le script nécessite Node.js 20 ou plus. La première commande vérifie l’authentification, les rôles et les deux ports de chaque service répliqué. La deuxième crée des données persistantes de démonstration, dont une annonce vendue, des messages, un rendez-vous, une intervention et un avis. Elle vérifie aussi les deux réservations concurrentes du même créneau. La troisième publie un véhicule de location, le réserve, le paie, enregistre le départ et un retour avec dommage, annule une réservation payée pour vérifier le remboursement, puis retire le véhicule. La quatrième suspend puis réactive Garage du Port.
+
+```sh
+node scripts/verify.mjs
+node scripts/verify.mjs --workflow
+node scripts/verify.mjs --rental
+node scripts/verify.mjs --suspension
+```
+
+| Outil | Accès |
+|---|---|
+| Client Angular et Nginx | [localhost:4200](http://localhost:4200) |
+| Gateway et Swagger MS1/MS2/MS3/MS5 | [localhost:8080/swagger-ui.html](http://localhost:8080/swagger-ui.html) |
+| Eureka, deux registres répliqués | [peer 1](http://localhost:8761) · [peer 2](http://localhost:8762) |
+| RabbitMQ | [localhost:15672](http://localhost:15672) · `autoworld` / `awd-demo` |
+| Keycloak, console du realm master | [localhost:8180](http://localhost:8180) · `admin` / `awd-demo` |
+
+Spring Cloud Gateway utilise Eureka et Round Robin par défaut. Examiner `X-Instance-Port` dans les réponses aux appels successifs sur `/api/listings` (8081 et 8091) et `/api/garage-services` (8083 et 8093). Pour tester la sélection aléatoire, placer `GATEWAY_PROFILE=random` et `REPAIR_RANDOM=true` dans le fichier local `.env`, puis exécuter `docker compose up -d --no-build gateway`. Supprimer ces deux réglages et relancer la même commande pour revenir au mode par défaut.
+
+## Architecture déployée
+
+- Angular envoie des requêtes relatives à Nginx. Les chemins `/api/`, `/realms/` et `/resources/` passent tous par la Gateway. Le client utilise Authorization Code avec PKCE. La Gateway vérifie les JWT, remplace les en-têtes d’identité provenant du navigateur et transmet le jeton. MS1, MS2, MS3 et MS5 le contrôlent aussi.
+- MS1 et MS3 utilisent OpenFeign avec propagation de l’identité. MS1 interroge MS3 pour le carnet et les inspections, MS5 pour la vérification professionnelle et MS6 pour la conversation. MS3 consulte les annonces, garages, pièces et notes. MS6 vérifie le rendez-vous dans MS3 avant d’enregistrer un avis. MS2 demande à MS5 si l’agence est une agence de location vérifiée, ouvre et rembourse les paiements dans MS6 ; ses appels passent par un disjoncteur Resilience4j qui conserve le jeton.
+- Le jeton porte `profile_id`, l’identifiant du profil MS5 de l’utilisateur. MS5 rattache ce profil au compte Keycloak au premier appel. Un garage de MS3 est un profil professionnel de MS5, désigné par son identifiant public. Une agence de MS2 est un profil professionnel de type agence de location, et le client d’une réservation est le profil du jeton.
+- RabbitMQ transporte les événements de vente sur `autoworld.vente` et les événements d’atelier sur `autoworld.repair`. MS6 traite les offres et clôtures de vente. Les rappels différés utilisent TTL et une file de lettres mortes. Aucun jeton d’accès n’est stocké dans les rappels. MS5 publie la suspension ou la réactivation d’un professionnel sur `autoworld.profiles`, que MS3 applique à ses prestations et rendez-vous. MS6 publie chaque avis sur `autoworld.events`, et MS5 recalcule la note du professionnel. Sur le même exchange, MS6 publie `payment.completed` quand le client paie, ce qui confirme la réservation dans MS2, et MS2 publie `damage.reported` au retour d’un véhicule endommagé, ce qui retient la caution dans MS6.
+- Config Server sert la configuration commune depuis [shared](Backend/config-server/src/main/resources/shared/application.properties), versionnée avec le dépôt. Les deux serveurs Eureka se découvrent par leurs noms DNS Compose.
+- MS1, MS2 et MS6 ont chacun un MySQL. MS3, MS4 et MS5 ont chacun un PostgreSQL. Celui de MS5 inclut PostGIS pour la recherche des professionnels à proximité. Les répliques partagent uniquement la base de leur propre service. Chaque conteneur monte un volume nommé sur le réseau Compose commun. La deuxième instance attend la première pour éviter les créations concurrentes de schéma et de données initiales.
+- Le contrat MS4 couvre le catalogue de démonstration, le stock et le prix. MS2 est décrit dans [son guide](Backend/vehicle-rental-service/README.md), MS5 dans [le sien](Backend/profiles-professionals-service/README.md). La pile principale n’utilise pas les anciens stubs. Les anciens documents d’ateliers décrivent parfois d’autres ports et versions. Ce guide et [docker-compose.yml](docker-compose.yml) décrivent la version intégrée.
+
+## Images et reconstruction
+
+Les dix images Linux amd64 portent le tag `awd` dans [Docker Hub sous jawher25](https://hub.docker.com/u/jawher25). Les noms sont `autoworld-config`, `autoworld-eureka`, `autoworld-gateway`, `autoworld-sales`, `autoworld-repair`, `autoworld-interactions`, `autoworld-profiles`, `autoworld-parts`, `autoworld-rental` et `autoworld-frontend`.
+
+Une image publiée correspond au code présent au moment de sa publication. Après une modification du code, reconstruire avec les commandes du lancement, puis republier avec `docker compose push` et la même liste de services. Une fois les images à jour dans Docker Hub, `docker compose pull` remplace la construction locale.
+
+Pour publier dans son propre espace, définir `DOCKERHUB_USER` et `IMAGE_TAG` dans `.env` avant la construction, puis utiliser `docker login` et `docker compose push config eureka1 profiles parts rental interactions sales repair gateway frontend`. Les paramètres facultatifs `DB_PASSWORD`, `MQ_PASSWORD` et `KC_PASSWORD` s’appliquent à l’initialisation des volumes. Choisir une valeur compatible avec les URL pour `MQ_PASSWORD`.
+
+Exécuter `docker compose down` pour arrêter la pile en conservant les données. Les imports Keycloak sont appliqués à la création du realm. Modifier un JSON ne remplace pas un realm déjà initialisé.
 
 ## Team
 
@@ -16,100 +88,4 @@ Repository name convention: `autoworld-<classe>-<groupe>`.
 | Jihen BJAOUI     | MS2 — Location                | Paiements              |
 | Azmi Ghabi       | MS3 — Réparation              | Avis                   |
 | Aziz Barhoumi    | MS4 — Pièces                  | Notifications          |
-| Nader Ayedi      | MS5 — Profils                 | Modération             |
-
-## Services and ports
-
-| Service              | Folder                                   | Technology           | Port | 2nd instance |
-|----------------------|------------------------------------------|----------------------|------|--------------|
-| Eureka peer 1        | `Backend/eureka-server`                  | Spring Cloud Netflix | 8761 | —            |
-| Eureka peer 2        | `Backend/eureka-server`                  | Spring Cloud Netflix | 8762 | —            |
-| MS1 Vente            | `Backend/vehicle-sales-service`          | Spring Boot          | 8081 | 8091         |
-| MS2 Location         | `Backend/vehicle-rental-service`         | Spring Boot          | 8082 | 8092         |
-| MS3 Réparation       | `Backend/repair-maintenance-service`     | Spring Boot          | 8083 | 8093         |
-| MS4 Pièces           | `Backend/spare-parts-service`            | Spring Boot          | 8084 | 8094         |
-| MS5 Profils          | `Backend/profiles-professionals-service` | Spring Boot          | 8085 | 8095         |
-| MS6 Interactions     | `Backend/interaction-service`            | Node.js + Express    | 8086 | 8096         |
-| API gateway          | `Backend/api-gateway`                    | Spring Cloud Gateway | —    | —            |
-| Config server        | `Backend/config-server`                  | Spring Cloud Config  | —    | —            |
-
-A second instance of a service always runs on its port + 10. The API gateway and config server
-are not created yet.
-
-## Repository layout
-
-```
-Backend/
-  eureka-server/                    service registry (2 peers)
-  vehicle-sales-service/            MS1
-  vehicle-rental-service/           MS2
-  repair-maintenance-service/       MS3
-  spare-parts-service/              MS4
-  profiles-professionals-service/   MS5
-  interaction-service/              MS6, shared, Node.js
-Frontend/                           Angular application
-Documentation/                      diagrams and presentation
-```
-
-## Run locally
-
-Prerequisites: Java 17, Node.js, and MySQL from XAMPP (user `root`, empty password). No change to
-the hosts file is needed.
-
-Startup order:
-
-1. MySQL (XAMPP control panel)
-2. Eureka peer 1 — `Backend/eureka-server/start-peer1.cmd` (or `./start-peer1.sh`)
-3. Eureka peer 2 — `Backend/eureka-server/start-peer2.cmd` (or `./start-peer2.sh`)
-4. The microservices, in any order
-
-Details, client configuration and troubleshooting: [Backend/eureka-server/README.md](Backend/eureka-server/README.md).
-
-## Git workflow
-
-| Branch                       | Purpose                                       |
-|------------------------------|-----------------------------------------------|
-| `main`                       | stable, always runnable                       |
-| `develop`                    | integration of finished features              |
-| `feature/<service>-<name>`   | one branch per feature, created from `develop`|
-| `chore/<topic>`              | setup and tooling work                        |
-
-1. Update `develop`, then create your branch from it.
-2. Commit small, with the service as prefix (`MS1: ...`, `Eureka: ...`).
-3. Push and open a pull request to `develop`.
-4. A teammate reviews the pull request before it is merged.
-5. `develop` is merged into `main` when a workshop deliverable is stable.
-
-Only change your own service folder. Changes to shared folders (`eureka-server`,
-`interaction-service`, `api-gateway`, `config-server`) go through a pull request reviewed by the
-team.
-
-The stable branch of this repository is currently named `master`; it plays the role of `main`.
-
-## Screenshots
-
-Add the images to `Documentation/Screenshots/` and link them here.
-
-### Eureka dashboards
-
-- [ ] Dashboard of peer 1 — http://localhost:8761/ (all services listed, peer 2 under available-replicas)
-- [ ] Dashboard of peer 2 — http://localhost:8762/ (all services listed, peer 1 under available-replicas)
-
-### Two instances of the two most used services
-
-- [ ] Most used service 1 — 2 instances on different ports, visible on both dashboards
-- [ ] Most used service 2 — 2 instances on different ports, visible on both dashboards
-
-### Actuator endpoints of each service
-
-| Service              | health | info | metrics | loggers |
-|----------------------|--------|------|---------|---------|
-| MS1 Vente (8081)     | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS2 Location (8082)  | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS3 Réparation (8083)| [ ]    | [ ]  | [ ]     | [ ]     |
-| MS4 Pièces (8084)    | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS5 Profils (8085)   | [ ]    | [ ]  | [ ]     | [ ]     |
-| MS6 Interactions (8086) | [ ] | [ ]  | —       | —       |
-
-Spring Boot services expose them under `/actuator/health`, `/actuator/info`, `/actuator/metrics`
-and `/actuator/loggers`. MS6 is a Node.js service and exposes `/health` and `/info`.
+| Nader Ayedi      | MS5 — Profils et professionnels | Modération           |

@@ -11,5 +11,37 @@ services:
     volumes:
       - autoworld_ms3_pgdata:/var/lib/postgresql/data
 
+  rabbitmq:
+    image: rabbitmq:3-management-alpine
+    container_name: autoworld-rabbitmq
+    environment:
+      RABBITMQ_DEFAULT_USER: autoworld
+      RABBITMQ_DEFAULT_PASS: autoworld
+    ports:
+      - "5672:5672"
+      - "15672:15672"
+
+  # --- Atelier 5 : serveur d'identification Keycloak (OIDC) ---
+  # Ordre de lancement :
+  #   1) docker compose up -d postgres rabbitmq
+  #   2) docker compose up -d keycloak  (attendre .well-known/openid-configuration = 200)
+  #   3) Eureka, MS1, stubs, puis MS3 x2 et la gateway (issuer-uri -> Keycloak)
+  keycloak:
+    image: quay.io/keycloak/keycloak:24.0
+    container_name: autoworld-keycloak
+    command: ["start-dev", "--import-realm"]
+    environment:
+      KEYCLOAK_ADMIN: admin
+      KEYCLOAK_ADMIN_PASSWORD: admin
+      KC_HTTP_ENABLED: "true"
+      KC_HOSTNAME_STRICT: "false"
+      KC_HEALTH_ENABLED: "true"
+    volumes:
+      - ./keycloak/realm-export.json:/opt/keycloak/data/import/realm-export.json:ro
+    # Port hote 8180 : le 8080 est deja pris sur la machine (Jenkins dans WSL).
+    # Dans le reseau Docker, Keycloak ecoute toujours sur 8080.
+    ports:
+      - "8180:8080"
+
 volumes:
   autoworld_ms3_pgdata:

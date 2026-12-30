@@ -15,11 +15,19 @@ function localIpAddress() {
   return '127.0.0.1';
 }
 
+// The client created at startup. Other modules read the registry through it to find the
+// Spring Boot services (see src/services/serviceDiscovery.js).
+let currentClient = null;
+
+function getEurekaClient() {
+  return currentClient;
+}
+
 function createEurekaClient() {
   const host = instanceHost || localIpAddress();
   const baseUrl = `http://${host}:${port}`;
 
-  return new Eureka({
+  currentClient = new Eureka({
     instance: {
       app: appName.toUpperCase(),
       instanceId: `${appName}:${port}`,
@@ -46,6 +54,7 @@ function createEurekaClient() {
       preferIpAddress: true,
     },
   });
+  return currentClient;
 }
 
-module.exports = { createEurekaClient };
+module.exports = { createEurekaClient, getEurekaClient };
