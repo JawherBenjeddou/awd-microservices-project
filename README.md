@@ -1,5 +1,7 @@
 # AutoWorld
 
+**Branche Réparation_entretien** · [Guide de validation MS3](VALIDATION-MS3.md)
+
 Marché automobile, location, atelier de réparation et professionnels vérifiés · Projet AWD, ESPRIT 2026–2027
 
 La version intégrée se trouve sur `master`. Jawher Benjeddou réalise la vente de véhicules (MS1) et la messagerie de MS6. Azmi Ghabi réalise la réparation et l’entretien (MS3) et les avis de MS6. Jihen Bjaoui réalise la location de véhicules (MS2) et les paiements de MS6. Nader Ayedi réalise les profils et les professionnels (MS5). Les pièces nécessaires au parcours atelier utilisent leur propre base. Les autres fonctionnalités métier de l’équipe restent à intégrer.
@@ -72,7 +74,7 @@ Spring Cloud Gateway utilise Eureka et Round Robin par défaut. Examiner `X-Inst
 
 ## Images et reconstruction
 
-Les dix images Linux amd64 portent le tag `awd` dans [Docker Hub sous jawher25](https://hub.docker.com/u/jawher25). Les noms sont `autoworld-config`, `autoworld-eureka`, `autoworld-gateway`, `autoworld-sales`, `autoworld-repair`, `autoworld-interactions`, `autoworld-profiles`, `autoworld-parts`, `autoworld-rental` et `autoworld-frontend`.
+Les dix images Linux amd64 portent le tag `ms3-20261230` dans [Docker Hub sous azmi12](https://hub.docker.com/u/azmi12). Les noms sont `autoworld-config`, `autoworld-eureka`, `autoworld-gateway`, `autoworld-sales`, `autoworld-repair`, `autoworld-interactions`, `autoworld-profiles`, `autoworld-parts`, `autoworld-rental` et `autoworld-frontend`.
 
 Une image publiée correspond au code présent au moment de sa publication. Après une modification du code, reconstruire avec les commandes du lancement, puis republier avec `docker compose push` et la même liste de services. Une fois les images à jour dans Docker Hub, `docker compose pull` remplace la construction locale.
 

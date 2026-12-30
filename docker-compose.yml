@@ -1,4 +1,4 @@
-name: autoworld
+name: autoworld-ms3
 
 x-health: &health
   interval: 8s
@@ -121,14 +121,14 @@ services:
   config:
     <<: *spring
     build: ./Backend/config-server
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-config:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-config:${IMAGE_TAG:-ms3-20261230}
     environment: { <<: *java, SERVER_PORT: 8888 }
     volumes: [config-logs:/tmp]
 
   eureka1: &eureka
     <<: *spring
     build: ./Backend/eureka-server
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-eureka:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-eureka:${IMAGE_TAG:-ms3-20261230}
     hostname: eureka1
     ports: ["127.0.0.1:8761:8761"]
     environment: &peer
@@ -158,7 +158,7 @@ services:
   interactions:
     restart: on-failure:3
     build: ./Backend/interaction-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-interactions:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-interactions:${IMAGE_TAG:-ms3-20261230}
     depends_on:
       <<: *discovery
       rabbitmq: *ready
@@ -179,7 +179,7 @@ services:
   profiles:
     <<: *spring
     build: ./Backend/profiles-professionals-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-profiles:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-profiles:${IMAGE_TAG:-ms3-20261230}
     depends_on:
       <<: *discovery
       profiles-db: *ready
@@ -194,7 +194,7 @@ services:
   parts:
     <<: *spring
     build: ./Backend/spare-parts-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-parts:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-parts:${IMAGE_TAG:-ms3-20261230}
     depends_on:
       <<: *discovery
       parts-db: *ready
@@ -207,7 +207,7 @@ services:
   rental:
     <<: *spring
     build: ./Backend/vehicle-rental-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-rental:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-rental:${IMAGE_TAG:-ms3-20261230}
     depends_on:
       <<: *discovery
       rental-db: *ready
@@ -224,7 +224,7 @@ services:
   sales: &sales
     <<: *spring
     build: ./Backend/vehicle-sales-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-sales:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-sales:${IMAGE_TAG:-ms3-20261230}
     depends_on:
       <<: *discovery
       sales-db: *ready
@@ -248,7 +248,7 @@ services:
   repair: &repair
     <<: *spring
     build: ./Backend/repair-maintenance-service
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-repair:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-repair:${IMAGE_TAG:-ms3-20261230}
     depends_on:
       <<: *discovery
       repair-db: *ready
@@ -272,7 +272,7 @@ services:
   gateway:
     <<: *spring
     build: ./Backend/api-gateway
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-gateway:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-gateway:${IMAGE_TAG:-ms3-20261230}
     environment:
       <<: [*client, *jwt]
       SERVER_PORT: 8080
@@ -291,12 +291,12 @@ services:
       # Restarted with Keycloak: the Gateway keeps the address of Keycloak it resolved first, and
       # would answer 500 on /realms/** for minutes if Compose recreated Keycloak alone.
       keycloak: { condition: service_healthy, restart: true }
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080"]
     volumes: [gateway-logs:/tmp]
 
   frontend:
     build: ./Frontend
-    image: ${DOCKERHUB_USER:-jawher25}/autoworld-frontend:${IMAGE_TAG:-awd}
+    image: ${DOCKERHUB_USER:-azmi12}/autoworld-frontend:${IMAGE_TAG:-ms3-20261230}
     ports: ["127.0.0.1:4200:80"]
     depends_on:
       gateway: *ready
