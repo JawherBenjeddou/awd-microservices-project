@@ -54,6 +54,22 @@ A route is a predicate, optional filters and a destination URI.
 The prefix gives each microservice its own space on the gateway, so two services can both have
 `/api/...` or `/v3/api-docs` paths without colliding.
 
+## Identity sent to the services
+
+`config/IdentityFilter` runs on every request. It removes the headers `X-Profile-Id`,
+`X-User-Id` and `X-User-Roles` a client may have typed, then writes them from the validated
+token (claim `profile_id`, subject, realm roles). MS6, written in Node.js, reads no token: it
+trusts these headers. Three rules protect that trust:
+
+- the client's `Connection` header is not forwarded. It lists headers a proxy must drop:
+  `Connection: X-Profile-Id` would remove the identity just written;
+- `POST /api/payments`, `POST /api/payments/{id}/refund` and
+  `POST /api/interactions/messagerie/conversations` are calls between services (OpenFeign): a
+  browser gets 403, whatever the letter case of the path;
+- a token without a profile gets 403 on `/api/payments/**`.
+
+`mvnw test` runs `IdentityFilterTest` (15 cases), without starting the Gateway.
+
 ## The four ways of the workshop
 
 The workshop defines routes in two parts (static, dynamic) and two methods (Java class,
