@@ -79,6 +79,23 @@ interface Unavailability {
   motif: string;
 }
 
+type NextStep =
+  | 'PAYER'
+  | 'ATTENDRE_CONFIRMATION'
+  | 'CHANGER_DE_VEHICULE'
+  | 'RETIRER_LE_VEHICULE'
+  | 'RENDRE_LE_VEHICULE'
+  | 'AUCUNE';
+/** GET bookings/{id}/details: MS2 adds the agency (MS5) and the payment (MS6) to the booking. */
+interface RentalFile {
+  reservation: Rental;
+  vehicule: RentalCar;
+  agence: Agency | null;
+  paiement: Payment | null;
+  prochaineEtape: NextStep;
+  avertissements: string[];
+}
+
 const day = (offset = 0) => {
   const d = new Date(Date.now() + offset * 86_400_000);
   return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 10);
@@ -148,6 +165,18 @@ export class LocationTab implements OnInit {
   /** Payments of the customer, by payment id. */
   payments: Record<number, Payment> = {};
   method: Method = 'CARTE';
+  file?: RentalFile;
+  /** Booking whose vehicle is being changed, with the vehicles free on the same dates. */
+  changing?: Rental;
+  alternatives: RentalCar[] = [];
+  steps: Record<NextStep, string> = {
+    PAYER: 'Réglez la location pour la confirmer.',
+    ATTENDRE_CONFIRMATION: 'Confirmation du paiement en cours.',
+    CHANGER_DE_VEHICULE: 'L’agence est suspendue : changez de véhicule ou annulez.',
+    RETIRER_LE_VEHICULE: 'Retirez le véhicule à l’agence le jour du départ.',
+    RENDRE_LE_VEHICULE: 'Rendez le véhicule à l’agence à la date de retour.',
+    AUCUNE: 'Aucune action à faire.',
+  };
   // Réservations (agence)
   bookings: Rental[] = [];
   statusFilter: Status | '' = '';
@@ -231,6 +260,7 @@ export class LocationTab implements OnInit {
     if (this.shell.busy) return;
     this.view = view;
     this.chosen = this.inspecting = this.planning = undefined;
+    this.file = this.changing = undefined;
     this.run(async () => {
       this.fleet = await this.api<RentalCar[]>('rentals/vehicles');
       if (view === 'Mes locations') await this.loadMine();
@@ -310,6 +340,30 @@ export class LocationTab implements OnInit {
       },
       paid ? 'Réservation annulée. Le paiement est remboursé.' : 'Réservation annulée.',
     );
+  }
+  showFile(rental: Rental) {
+    this.changing = undefined;
+    this.run(async () => {
+      this.file = await this.api<RentalFile>(`bookings/${rental.id}/details`);
+    });
+  }
+  /** Vehicles free on the dates of the booking, in the city of its current vehicle. */
+  chooseAnother(rental: Rental) {
+    this.file = undefined;
+    this.run(async () => {
+      const ville = this.fleet.find((c) => c.id === rental.vehiculeId)?.ville || '';
+      const query = new URLSearchParams({ ville, dateDebut: rental.dateDebut, dateFin: rental.dateFin });
+      const free = await this.api<RentalCar[]>('rentals/vehicles/search?' + query);
+      this.alternatives = free.filter((c) => c.id !== rental.vehiculeId);
+      this.changing = rental;
+    });
+  }
+  changeCar(rental: Rental, car: RentalCar) {
+    this.run(async () => {
+      await this.api(`bookings/${rental.id}/vehicle`, 'PUT', { vehiculeId: car.id });
+      this.changing = undefined;
+      await this.loadMine();
+    }, 'Véhicule changé. L’ancien paiement est clos : réglez le nouveau montant.');
   }
   refresh() {
     this.run(() => this.loadMine());

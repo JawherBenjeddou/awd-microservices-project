@@ -155,6 +155,41 @@
             <button [disabled]="shell.busy" (click)="cancel(r)">Annuler et être remboursé</button>
           </div>
         }
+        <div class="row">
+          <button [disabled]="shell.busy" (click)="showFile(r)">Voir le dossier</button>
+          @if (r.statut === 'EN_ATTENTE_PAIEMENT' || r.statut === 'CONFIRMEE') {
+            <button [disabled]="shell.busy" (click)="chooseAnother(r)">Changer de véhicule</button>
+          }
+        </div>
+        @if (file && file.reservation.id === r.id) {
+          <div class="line stack">
+            <p><b>{{ steps[file.prochaineEtape] }}</b></p>
+            @if (file.agence; as a) {
+              <p>Agence : {{ a.nom }} · {{ a.ville }} · {{ a.verified ? 'vérifiée' : 'suspendue' }}</p>
+            }
+            @if (file.paiement; as p) {
+              <p>Paiement n° {{ p.paiementId }} : {{ tnd(p.total) }}, dont {{ tnd(p.caution) }} de caution</p>
+            }
+            @for (w of file.avertissements; track w) {
+              <p>{{ w }}</p>
+            }
+          </div>
+        }
+        @if (changing?.id === r.id) {
+          <div class="line stack">
+            <p>Véhicules libres du {{ r.dateDebut }} au {{ r.dateFin }} :</p>
+            @for (car of alternatives; track car.id) {
+              <div class="heading">
+                <span
+                  ><b>{{ car.marque }} {{ car.modele }}</b> · {{ tnd(car.tarif!.prixJour) }} / jour</span
+                >
+                <button [disabled]="shell.busy" (click)="changeCar(r, car)">Choisir</button>
+              </div>
+            } @empty {
+              <p>Aucun autre véhicule libre dans cette ville à ces dates.</p>
+            }
+          </div>
+        }
       </section>
     } @empty {
       <p class="panel">Vos locations apparaîtront ici. Trouvez un véhicule dans « Louer ».</p>

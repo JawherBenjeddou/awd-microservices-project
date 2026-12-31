@@ -166,9 +166,8 @@ services:
     environment:
       EUREKA_HOSTS: eureka1:8761,eureka2:8762
       DB_HOST: interaction-db
-      # MS1 and MS4 are found in Eureka; MS2 and MS3 by their Compose name.
+      # MS1, MS2 and MS4 are found in Eureka; MS3 by its Compose name.
       REPAIR_URL: http://repair:8083
-      RENTAL_URL: http://rental:8082
       DB_USER: autoworld
       DB_PASSWORD: ${DB_PASSWORD:-awd-demo}
       RABBITMQ_URL: amqp://autoworld:${MQ_PASSWORD:-awd-demo}@rabbitmq:5672
@@ -208,7 +207,7 @@ services:
       SPRING_DATASOURCE_URL: jdbc:postgresql://parts-db:5432/parts_db
     volumes: [parts-logs:/tmp]
 
-  rental:
+  rental: &rental
     <<: *spring
     build: ./Backend/vehicle-rental-service
     image: ${DOCKERHUB_USER:-jawher25}/autoworld-rental:${IMAGE_TAG:-awd}
@@ -219,11 +218,18 @@ services:
       rabbitmq: *ready
       interactions: *ready
       profiles: *ready
-    environment:
+    environment: &rental-env
       <<: [*client, *jwt]
       SERVER_PORT: 8082
       SPRING_DATASOURCE_URL: jdbc:mysql://rental-db:3306/rental_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
     volumes: [rental-logs:/tmp]
+  # Second instance of MS2: same database; only the first one retries the pending payments
+  rental2:
+    <<: *rental
+    depends_on:
+      rental: *ready
+    environment: { <<: *rental-env, SERVER_PORT: 8083, AUTOWORLD_PAYMENTS_RETRYENABLED: "false" }
+    volumes: [rental2-logs:/tmp]
 
   sales: &sales
     stop_grace_period: 45s
@@ -243,13 +249,15 @@ services:
       EUREKA_INSTANCE_LEASERENEWALINTERVALINSECONDS: 5
       EUREKA_INSTANCE_LEASEEXPIRATIONDURATIONINSECONDS: 20
       SERVER_PORT: 8081
+      # Weighted load balancing in the Gateway: 3 requests here for 1 on sales2
+      EUREKA_INSTANCE_METADATAMAP_WEIGHT: "3"
       SPRING_DATASOURCE_URL: jdbc:mysql://sales-db:3306/sales_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
     volumes: [sales-logs:/tmp]
   sales2:
     <<: *sales
     depends_on:
       sales: *ready
-    environment: { <<: *sales-env, SERVER_PORT: 8091 }
+    environment: { <<: *sales-env, SERVER_PORT: 8091, EUREKA_INSTANCE_METADATAMAP_WEIGHT: "1" }
     volumes: [sales2-logs:/tmp]
 
   repair: &repair
@@ -304,7 +312,7 @@ services:
     depends_on:
       sales2: *ready
       repair2: *ready
-      rental: *ready
+      rental2: *ready
       # Restarted with Keycloak: the Gateway keeps the address of Keycloak it resolved first, and
       # would answer 500 on /realms/** for minutes if Compose recreated Keycloak alone.
       keycloak: { condition: service_healthy, restart: true }
@@ -343,6 +351,7 @@ volumes:
   profiles-logs:
   parts-logs:
   rental-logs:
+  rental2-logs:
   sales-logs:
   sales2-logs:
   repair-logs:

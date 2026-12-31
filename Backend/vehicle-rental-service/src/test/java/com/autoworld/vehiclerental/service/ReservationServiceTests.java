@@ -26,9 +26,12 @@ import com.autoworld.vehiclerental.repository.VehiculeLocationRepository;
 
 class ReservationServiceTests {
 
+	private static final LocalDate JOUR_1 = LocalDate.now().plusDays(30);
+
 	private ReservationRepository reservationRepository;
 	private VehiculeLocationRepository vehiculeRepository;
 	private PaymentInitiationService paymentInitiationService;
+	private VerificationAgenceService verificationAgenceService;
 	private ReservationService service;
 
 	@BeforeEach
@@ -36,8 +39,9 @@ class ReservationServiceTests {
 		reservationRepository = mock(ReservationRepository.class);
 		vehiculeRepository = mock(VehiculeLocationRepository.class);
 		paymentInitiationService = mock(PaymentInitiationService.class);
+		verificationAgenceService = mock(VerificationAgenceService.class);
 		service = new ReservationService(reservationRepository, vehiculeRepository,
-				paymentInitiationService, mock(DamageReportedPublisher.class));
+				paymentInitiationService, mock(DamageReportedPublisher.class), verificationAgenceService);
 	}
 
 	@Test
@@ -47,7 +51,7 @@ class ReservationServiceTests {
 		when(reservationRepository.save(any(Reservation.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
 		Reservation reservation = service.reserver(7L, "client-1",
-				LocalDate.parse("2026-01-01"), LocalDate.parse("2026-01-10"));
+				JOUR_1.plusDays(0), JOUR_1.plusDays(9));
 
 		assertEquals(new BigDecimal("350.00"), reservation.getMontantTotal());
 		assertEquals(StatutReservation.EN_ATTENTE_PAIEMENT, reservation.getStatut());
@@ -57,29 +61,29 @@ class ReservationServiceTests {
 	void refusesDatesOccupiedByAnActiveReservation() {
 		VehiculeLocation vehicule = vehiculeAvecTarif();
 		Reservation existante = new Reservation();
-		existante.setDateDebut(LocalDate.parse("2026-01-03"));
-		existante.setDateFin(LocalDate.parse("2026-01-05"));
+		existante.setDateDebut(JOUR_1.plusDays(2));
+		existante.setDateFin(JOUR_1.plusDays(4));
 		existante.setStatut(StatutReservation.CONFIRMEE);
 		vehicule.getReservations().add(existante);
 		when(vehiculeRepository.verrouillerPourReservation(7L)).thenReturn(Optional.of(vehicule));
 
 		assertThrows(ConflictException.class, () -> service.reserver(7L, "client-2",
-				LocalDate.parse("2026-01-04"), LocalDate.parse("2026-01-06")));
+				JOUR_1.plusDays(3), JOUR_1.plusDays(5)));
 	}
 
 	@Test
 	void allowsReservationsThatStartOnThePreviousRentalEndDate() {
 		VehiculeLocation vehicule = vehiculeAvecTarif();
 		Reservation existante = new Reservation();
-		existante.setDateDebut(LocalDate.parse("2026-01-03"));
-		existante.setDateFin(LocalDate.parse("2026-01-05"));
+		existante.setDateDebut(JOUR_1.plusDays(2));
+		existante.setDateFin(JOUR_1.plusDays(4));
 		existante.setStatut(StatutReservation.CONFIRMEE);
 		vehicule.getReservations().add(existante);
 		when(vehiculeRepository.verrouillerPourReservation(7L)).thenReturn(Optional.of(vehicule));
 		when(reservationRepository.save(any(Reservation.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
 		Reservation suivante = service.reserver(7L, "client-2",
-				LocalDate.parse("2026-01-05"), LocalDate.parse("2026-01-07"));
+				JOUR_1.plusDays(4), JOUR_1.plusDays(6));
 
 		assertEquals(StatutReservation.EN_ATTENTE_PAIEMENT, suivante.getStatut());
 	}
@@ -130,6 +134,7 @@ class ReservationServiceTests {
 		Reservation reservation = new Reservation();
 		reservation.setStatut(StatutReservation.CONFIRMEE);
 		reservation.setVehicule(vehiculeAvecTarif());
+		reservation.setDateDebut(LocalDate.now());
 		when(reservationRepository.findById(12L)).thenReturn(Optional.of(reservation));
 
 		service.checkin(12L, 12000, 80, null, null);
@@ -137,8 +142,36 @@ class ReservationServiceTests {
 		assertTrue(reservation.getContrat().isSigne());
 		assertThrows(ConflictException.class, () -> service.checkin(12L, 12001, 80, null, null));
 
+		assertThrows(IllegalArgumentException.class, () -> service.checkout(12L, 11999, 70, null, null));
+		assertEquals(StatutReservation.EN_COURS, reservation.getStatut());
+
 		service.checkout(12L, 12100, 70, null, null);
 		assertEquals(StatutReservation.TERMINEE, reservation.getStatut());
+	}
+
+	@Test
+	void refusesPastDatesAndSuspendedAgencies() {
+		VehiculeLocation vehicule = vehiculeAvecTarif();
+		vehicule.setAgenceId(3L);
+		when(vehiculeRepository.verrouillerPourReservation(7L)).thenReturn(Optional.of(vehicule));
+
+		assertThrows(IllegalArgumentException.class, () -> service.reserver(7L, "client-1",
+				LocalDate.now().minusDays(1), LocalDate.now().plusDays(2)));
+
+		when(verificationAgenceService.estSuspendue(3L)).thenReturn(true);
+		assertThrows(ConflictException.class,
+				() -> service.reserver(7L, "client-1", JOUR_1, JOUR_1.plusDays(2)));
+	}
+
+	@Test
+	void theVehicleIsNotHandedOverBeforeTheStartDate() {
+		Reservation reservation = new Reservation();
+		reservation.setStatut(StatutReservation.CONFIRMEE);
+		reservation.setDateDebut(LocalDate.now().plusDays(1));
+		when(reservationRepository.findById(12L)).thenReturn(Optional.of(reservation));
+
+		assertThrows(ConflictException.class, () -> service.checkin(12L, 12000, 80, null, null));
+		assertEquals(StatutReservation.CONFIRMEE, reservation.getStatut());
 	}
 
 	private VehiculeLocation vehiculeAvecTarif() {

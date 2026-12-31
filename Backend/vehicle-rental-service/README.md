@@ -1,6 +1,6 @@
 # AutoWorld MS2 — Location de véhicules
 
-Auteure : **Jihen Bjaoui**. MS2 est un service Spring Boot / REST sur le port **8082**, enregistré
+Auteure : **Jihen Bjaoui**. MS2 est un service Spring Boot / REST en deux instances (**8082** et **8083**), enregistré
 dans Eureka sous le nom `vehicle-rental-service`. Il fait partie de la plateforme AutoWorld :
 Config Server, deux registres Eureka, Gateway, Keycloak, RabbitMQ, MS5 (agences) et MS6 (paiements)
 sont dans ce dépôt et démarrent ensemble avec Docker Compose (voir le [README racine](../../README.md)).
@@ -43,6 +43,11 @@ Ouvrir http://localhost:4200, se connecter (`user` / `password`, ou `admin` / `a
 le parc) et choisir l'onglet **Location**. Sur une base vide, MS2 crée cinq véhicules pour l'agence
 « AutoLoc Tunis » (profil professionnel 3 de MS5), grâce à `autoworld.demo-data=true` servi par le
 Config Server.
+
+### Les deux instances dans IntelliJ, le reste dans Docker
+
+Voir le mode B du [guide de validation](../../Documentation/VALIDATION-MS2.md) : configurations
+partagées `VehicleRentalServiceApplication` (8082) et `MS2-instance-B-8083` (8083), profil `intellij`.
 
 ### MS2 seul, à côté de la plateforme
 
@@ -144,6 +149,8 @@ MS2 valide le jeton du realm `autoworld` relayé par la Gateway
 | `POST` | `/api/bookings/{id}/checkout` | Retour et publication éventuelle d’un dommage |
 | `GET` | `/api/bookings/history` | Historique du compte connecté |
 | `GET` | `/api/bookings` | Client : ses réservations ; agence : celles de son parc ; admin : toutes |
+| `GET` | `/api/bookings/{id}/details` | Dossier complet : agence (MS5), paiement (MS6) et prochaine étape |
+| `PUT` | `/api/bookings/{id}/vehicle` | Changer de véhicule avant le départ : MS5 vérifie l'agence, MS6 clôt puis rouvre le paiement |
 | `DELETE` | `/api/bookings/{id}` | Annuler ; une réservation payée est remboursée par MS6 |
 | `GET` | `/api/rentals/vehicles/{id}/agency` | Agence du véhicule, lue dans MS5 (OpenFeign) |
 | `POST` `GET` `DELETE` | `/api/rentals/vehicles/{id}/unavailabilities` | Périodes d'indisponibilité |
@@ -151,7 +158,9 @@ MS2 valide le jeton du realm `autoworld` relayé par la Gateway
 Les dates de location sont des intervalles **[dateDebut, dateFin)** : le jour de fin n’est pas
 compté dans le tarif et une location suivante peut commencer le jour de fin de la précédente.
 Un chevauchement avec une indisponibilité ou une réservation active est refusé avec HTTP 409.
-Les erreurs API utilisent `{timestamp, status, error, message, path}`.
+Une date de début passée est refusée (400), un départ avant le premier jour aussi (409), ainsi qu'un
+kilométrage de retour inférieur à celui du départ (400). Un véhicule qui a des réservations se
+désactive mais ne se supprime pas (409). Les erreurs API utilisent `{timestamp, status, error, message, path}`.
 
 Exemple PowerShell, par la Gateway et avec un jeton du compte de démonstration :
 
@@ -175,6 +184,8 @@ professionnel de MS5 de type `AGENCE_LOCATION` ; son identifiant est l'`agenceId
   `GET /api/rentals/vehicles/{id}/agency` sous la forme `{id, nom, ville, verified}`.
 - `GET /api/pros/me` → agence du professionnel connecté.
 - Événement `professional.verified` : MS2 met à jour le statut local de l'agence (`proId`).
+  Une agence suspendue sort de la recherche et n'accepte plus de réservation ; ses réservations non
+  payées sont annulées, les réservations payées sont conservées.
 
 **MS6 — paiements** (module `paiements` de `interaction-service`).
 
@@ -199,10 +210,12 @@ Les noms Eureka par défaut sont `profiles-professionals-service` (MS5) et `inte
 .\mvnw.cmd clean test
 ```
 
-40 tests, sur H2 et sans Eureka ni RabbitMQ :
+Tests sur H2, sans Eureka ni RabbitMQ :
 
 - les tests d'origine (règles de réservation, repli Feign, profil `solo-test`, santé) tournent avec
   la sécurité désactivée ;
+- `service/DossierLocationServiceTests` vérifie les deux fonctions qui appellent MS5 et MS6 et la
+  suspension d'une agence, avec de vrais appels OpenFeign vers un serveur HTTP local ;
 - `security/SecuredApiTests` active la sécurité : accès par rôle, client tiré du jeton, agence du
   professionnel, et jeton relayé jusqu'à MS5 et MS6 (un serveur HTTP local tient leur rôle et
   note l'en-tête `Authorization` reçu).

@@ -1,5 +1,6 @@
 package com.autoworld.vehiclerental.service;
 
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.UUID;
@@ -32,14 +33,16 @@ public class ReservationService {
 	private final VehiculeLocationRepository vehiculeRepository;
 	private final PaymentInitiationService paymentInitiationService;
 	private final DamageReportedPublisher damageReportedPublisher;
+	private final VerificationAgenceService verificationAgenceService;
 
 	public ReservationService(ReservationRepository reservationRepository,
 			VehiculeLocationRepository vehiculeRepository, PaymentInitiationService paymentInitiationService,
-			DamageReportedPublisher damageReportedPublisher) {
+			DamageReportedPublisher damageReportedPublisher, VerificationAgenceService verificationAgenceService) {
 		this.reservationRepository = reservationRepository;
 		this.vehiculeRepository = vehiculeRepository;
 		this.paymentInitiationService = paymentInitiationService;
 		this.damageReportedPublisher = damageReportedPublisher;
+		this.verificationAgenceService = verificationAgenceService;
 	}
 
 	@Transactional
@@ -47,8 +50,14 @@ public class ReservationService {
 		if (debut == null || fin == null || !fin.isAfter(debut)) {
 			throw new IllegalArgumentException("La date de fin doit être postérieure à la date de début");
 		}
+		if (debut.isBefore(LocalDate.now())) {
+			throw new IllegalArgumentException("La date de début ne peut pas être dans le passé");
+		}
 		VehiculeLocation vehicule = vehiculeRepository.verrouillerPourReservation(vehiculeId)
 				.orElseThrow(() -> new ResourceNotFoundException("Véhicule " + vehiculeId + " introuvable"));
+		if (verificationAgenceService.estSuspendue(vehicule.getAgenceId())) {
+			throw new ConflictException("L'agence de ce véhicule est suspendue");
+		}
 		if (!vehicule.estDisponible(debut, fin)) {
 			throw new ConflictException("Le véhicule n'est pas disponible pour ces dates");
 		}
@@ -122,6 +131,9 @@ public class ReservationService {
 		if (aEtat(reservation, TypeEtat.DEPART)) {
 			throw new ConflictException("Un état des lieux de départ existe déjà");
 		}
+		if (LocalDate.now().isBefore(reservation.getDateDebut())) {
+			throw new ConflictException("Le véhicule ne peut pas être remis avant le " + reservation.getDateDebut());
+		}
 		appliquerTransition(() -> reservation.setStatut(StatutReservation.EN_COURS));
 		EtatDesLieux etat = new EtatDesLieux(TypeEtat.DEPART, kilometrage, niveauCarburant, dommages, photosUrl);
 		reservation.ajouterEtatDesLieux(etat);
@@ -141,6 +153,13 @@ public class ReservationService {
 		}
 		if (aEtat(reservation, TypeEtat.RETOUR)) {
 			throw new ConflictException("Un état des lieux de retour existe déjà");
+		}
+		int kilometrageDepart = reservation.getEtatsDesLieux().stream()
+				.filter(etat -> etat.getType() == TypeEtat.DEPART).mapToInt(EtatDesLieux::getKilometrage)
+				.max().orElse(0);
+		if (kilometrage < kilometrageDepart) {
+			throw new IllegalArgumentException("Le kilométrage de retour (" + kilometrage
+					+ ") est inférieur à celui du départ (" + kilometrageDepart + ")");
 		}
 		appliquerTransition(reservation::cloturer);
 		EtatDesLieux etat = new EtatDesLieux(TypeEtat.RETOUR, kilometrage, niveauCarburant, dommages, photosUrl);

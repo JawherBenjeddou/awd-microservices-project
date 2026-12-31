@@ -96,7 +96,10 @@ public class SoloTestSupportController {
 	@GetMapping("/api/payments/{id}")
 	@Operation(summary = "Simulation MS6 : consulter un paiement (solo-test)")
 	public PaymentStatusResponse statutPaiement(@PathVariable Long id) {
-		return new PaymentStatusResponse(id, trouverPaiement(id).status());
+		LocalPayment payment = trouverPaiement(id);
+		return new PaymentStatusResponse(id, payment.status(),
+				payment.request().montantLocation().add(payment.request().caution()),
+				payment.request().caution(), null, null);
 	}
 
 	@PostMapping("/api/payments/{id}/refund")

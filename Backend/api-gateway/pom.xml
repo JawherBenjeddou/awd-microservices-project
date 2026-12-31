@@ -35,6 +35,11 @@
 			<artifactId>spring-cloud-starter-gateway-server-webflux</artifactId>
 		</dependency>
 		<!-- "Eureka Discovery Client" starter. It also brings Spring Cloud LoadBalancer (lb://). -->
+		<!-- Atelier 6 : filtre CircuitBreaker sur la route de MS2 -->
+		<dependency>
+			<groupId>org.springframework.cloud</groupId>
+			<artifactId>spring-cloud-starter-circuitbreaker-reactor-resilience4j</artifactId>
+		</dependency>
 		<dependency>
 			<groupId>org.springframework.cloud</groupId>
 			<artifactId>spring-cloud-starter-netflix-eureka-client</artifactId>

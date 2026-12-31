@@ -137,6 +137,23 @@ async function ouvrirPourCommande(body, res) {
   res.status(ouvert ? 200 : 201).json({ paiementId: payment.id, statut: payment.statut });
 }
 
+// MS6 -> MS2: reads the booking with the customer's token. MS2 is found in Eureka and its instances
+// are used in turn, so a second attempt reaches the other one when the first has just stopped.
+async function lireReservation(id, authorization) {
+  for (let essai = 1; ; essai++) {
+    try {
+      const url = resolveServiceUrl('VEHICLE-RENTAL-SERVICE', process.env.RENTAL_URL);
+      const response = await fetch(`${url}/api/bookings/${id}`, {
+        headers: { Authorization: authorization }, signal: AbortSignal.timeout(2500),
+      });
+      if (response.status < 500) return response;
+    } catch (error) {
+      console.warn(`[paiements] MS2 injoignable (essai ${essai}) : ${error.message}`);
+    }
+    if (essai === 2) throw erreur(503, 'Le service de location est indisponible : paiement non débité, réessayez');
+  }
+}
+
 // The Gateway names these paths in lower case to keep "refund" for MS2 and MS4: they are matched as written.
 const router = Router({ caseSensitive: true });
 
@@ -192,18 +209,7 @@ router.post('/:id/pay', async (req, res) => {
     if (payment.objet === 'PIECES') {
       await verifierCommande(payment, req.get('Authorization'));
     } else {
-      let booking;
-      try {
-        const url = process.env.RENTAL_URL || 'http://localhost:8082';
-        booking = await fetch(`${url}/api/bookings/${payment.reservationId}`, {
-          headers: { Authorization: req.get('Authorization') || '' }, signal: AbortSignal.timeout(4000),
-        });
-      } catch {
-        throw erreur(503, 'Le service de location est indisponible : paiement non débité, réessayez');
-      }
-      if (booking.status >= 500) {
-        throw erreur(503, 'Le service de location est indisponible : paiement non débité, réessayez');
-      }
+      const booking = await lireReservation(payment.reservationId, req.get('Authorization') || '');
       const statutReservation = booking.ok ? (await booking.json()).statut : null;
       if (statutReservation !== 'EN_ATTENTE_PAIEMENT') {
         if (statutReservation === 'ANNULEE') await passer(payment, 'PENDING', { statut: 'CANCELLED' });
