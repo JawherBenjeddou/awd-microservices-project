@@ -69,6 +69,11 @@ public class RepairEventsPublisher {
 				appointment.getCustomerId(), appointment.getGarageId(), appointment.getScheduledAt(), Instant.now());
 		long ttl = delayMs;
 		try {
+			// An already due reminder must not wait behind a later appointment in the TTL queue.
+			if (ttl == 0) {
+				rabbitTemplate.convertAndSend(RabbitConfig.DLX_EXCHANGE, RabbitConfig.REMINDER_ROUTING_KEY, event);
+				return;
+			}
 			rabbitTemplate.convertAndSend(RabbitConfig.DELAY_EXCHANGE, RabbitConfig.REMINDER_ROUTING_KEY, event,
 					message -> {
 						message.getMessageProperties().setExpiration(Long.toString(ttl));

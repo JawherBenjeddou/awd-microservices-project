@@ -226,6 +226,7 @@ services:
     volumes: [rental-logs:/tmp]
 
   sales: &sales
+    stop_grace_period: 45s
     <<: *spring
     build: ./Backend/vehicle-sales-service
     image: ${DOCKERHUB_USER:-jawher25}/autoworld-sales:${IMAGE_TAG:-awd}
@@ -239,6 +240,8 @@ services:
       parts: *ready
     environment: &sales-env
       <<: [*client, *jwt]
+      EUREKA_INSTANCE_LEASERENEWALINTERVALINSECONDS: 5
+      EUREKA_INSTANCE_LEASEEXPIRATIONDURATIONINSECONDS: 20
       SERVER_PORT: 8081
       SPRING_DATASOURCE_URL: jdbc:mysql://sales-db:3306/sales_db?allowPublicKeyRetrieval=true&useSSL=false&serverTimezone=UTC
     volumes: [sales-logs:/tmp]
@@ -250,6 +253,7 @@ services:
     volumes: [sales2-logs:/tmp]
 
   repair: &repair
+    stop_grace_period: 45s
     <<: *spring
     build: ./Backend/repair-maintenance-service
     image: ${DOCKERHUB_USER:-jawher25}/autoworld-repair:${IMAGE_TAG:-awd}
@@ -263,6 +267,8 @@ services:
       parts: *ready
     environment: &repair-env
       <<: [*client, *jwt]
+      EUREKA_INSTANCE_LEASERENEWALINTERVALINSECONDS: 5
+      EUREKA_INSTANCE_LEASEEXPIRATIONDURATIONINSECONDS: 20
       SERVER_PORT: 8083
       SPRING_DATASOURCE_URL: jdbc:postgresql://repair-db:5432/repair_db
     volumes: [repair-logs:/tmp]
@@ -280,6 +286,13 @@ services:
     environment:
       <<: [*client, *jwt]
       SERVER_PORT: 8080
+      EUREKA_CLIENT_REGISTRYFETCHINTERVALSECONDS: 3
+      SPRING_CLOUD_LOADBALANCER_CACHE_ENABLED: "false"
+      # Bound read retries while Eureka removes a stopped replica. Never replay writes.
+      SPRING_APPLICATION_JSON: >-
+        {"spring.cloud.gateway.server.webflux.httpclient.connect-timeout":1000,
+         "spring.cloud.gateway.server.webflux.default-filters":[
+          {"name":"Retry","args":{"retries":"3","methods":"GET","exceptions":"java.io.IOException,java.util.concurrent.TimeoutException"}}]}
       GATEWAY_LOADBALANCER_RANDOM: ${REPAIR_RANDOM:-false}
       IDENTITY_URL: http://keycloak:8080
       # Requests arrive through Docker's port mapping, not from loopback: without this the Gateway adds
@@ -295,7 +308,7 @@ services:
       # Restarted with Keycloak: the Gateway keeps the address of Keycloak it resolved first, and
       # would answer 500 on /realms/** for minutes if Compose recreated Keycloak alone.
       keycloak: { condition: service_healthy, restart: true }
-    ports: ["127.0.0.1:8080:8080"]
+    ports: ["127.0.0.1:${GATEWAY_PORT:-8080}:8080"]
     volumes: [gateway-logs:/tmp]
 
   frontend:

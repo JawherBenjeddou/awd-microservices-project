@@ -24,14 +24,19 @@ de l'événement ; `ecran` nomme l'onglet de l'application concerné (`Marché`,
 | `autoworld.vente` | `vente.offre.creee` | MS1 | `ms6.notifications.vente` | Vendeur : nouvelle offre. |
 | `autoworld.vente` | `vente.offre.acceptee` | MS1 | `ms6.notifications.vente` | Acheteur retenu : offre acceptée ; autres acheteurs : offre non retenue. |
 | `autoworld.vente` | `vente.annonce.vendue` | MS1 | `ms6.notifications.vente` | Acheteur et vendeur : vente conclue. |
-| `autoworld.repair` | `repair.request.status-changed` | MS3 | `ms6.notifications.repair` | Client : devis disponible, travaux démarrés, réparation terminée, demande annulée. |
-| `autoworld.repair` | `repair.appointment.cancelled`, `repair.appointment.reminder` | MS3 | `ms6.notifications.appointment` | Client : rendez-vous annulé, rappel de rendez-vous. |
+| `autoworld.repair` | `repair.request.status-changed` | MS3 | `ms6.notifications.workshop` | Client : devis disponible, travaux démarrés, réparation terminée, demande annulée. |
+| `autoworld.repair` | `repair.appointment.cancelled`, `repair.appointment.reminder` | MS3 | `ms6.notifications.workshop` | Client : rendez-vous annulé, rappel de rendez-vous. |
 | `autoworld.events` | `PartOrderShipped` | MS4 | `ms6.notifications.parts` | Acheteur : commande expédiée, avec le numéro de suivi. |
 | `autoworld.events` | `damage.reported` | MS2 | `ms6.notifications.platform` | Client : dommage constaté ; la caution, s'il y en a une, est retenue. |
 | `autoworld.events` | `ListingRemoved` | MS6, module Modération | `ms6.notifications.platform` | Vendeur : annonce retirée, avec le motif. |
 
 Le module Modération appelle aussi `notifier()` directement pour prévenir l'auteur d'un signalement
 de la décision prise.
+
+Les événements de MS3 arrivent par une queue propre à ce module. Les deux queues que MS3 déclare,
+`ms6.notifications.repair` et `ms6.notifications.appointment`, sont lues par les notifications de
+l'atelier d'Azmi Ghabi (`repairNotifications.js`, `GET /api/interactions/notifications`). RabbitMQ
+remet chaque événement aux deux : une queue partagée par deux consommateurs ne le donnerait qu'à l'un.
 
 ## Règles
 

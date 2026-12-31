@@ -6,6 +6,7 @@ const { startRabbit } = require('./src/config/rabbitmq');
 const { setupMessagerieConsumers } = require('./src/modules/messagerie');
 const { setupPaiementsConsumers, preparerTable } = require('./src/modules/paiements/payments');
 const { setupNotificationsConsumers } = require('./src/modules/notifications');
+const { setupRepairConsumers } = require('./src/modules/repairNotifications');
 
 async function start() {
   try {
@@ -31,7 +32,7 @@ async function start() {
   });
 
   // Asynchronous consumers of the events published by the Spring Boot services.
-  const rabbit = startRabbit([setupMessagerieConsumers, setupPaiementsConsumers, setupNotificationsConsumers]);
+  const rabbit = startRabbit([setupMessagerieConsumers, setupPaiementsConsumers, setupNotificationsConsumers, setupRepairConsumers]);
 
   let stopping = false;
   function shutdown(signal) {

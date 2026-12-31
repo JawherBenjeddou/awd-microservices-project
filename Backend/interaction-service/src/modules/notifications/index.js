@@ -126,16 +126,17 @@ async function plateforme(evt, cle) {
   }
 }
 
-// One durable queue per source. The two queues of MS3 and the one of MS4 are also declared by
-// these services, with the same names: what they published before this module started was waiting.
+// One durable queue per source. The queue of MS4 is also declared by that service, with the same
+// name: what it published before this module started was waiting. The events of MS3 are read from
+// a queue of this module: the two queues MS3 declares belong to the workshop notifications
+// (repairNotifications.js), and a queue read by two consumers would give each event to one of them only.
 async function setupNotificationsConsumers(channel) {
   const label = 'notifications';
   await consume(channel, { label, exchange: 'autoworld.vente', queue: 'ms6.notifications.vente',
     keys: ['vente.offre.creee', 'vente.offre.acceptee', 'vente.annonce.vendue'], handler: vente });
-  await consume(channel, { label, exchange: 'autoworld.repair', queue: 'ms6.notifications.repair',
-    keys: ['repair.request.status-changed'], handler: reparation });
-  await consume(channel, { label, exchange: 'autoworld.repair', queue: 'ms6.notifications.appointment',
-    keys: ['repair.appointment.cancelled', 'repair.appointment.reminder'], handler: rendezVous });
+  await consume(channel, { label, exchange: 'autoworld.repair', queue: 'ms6.notifications.workshop',
+    keys: ['repair.request.status-changed', 'repair.appointment.cancelled', 'repair.appointment.reminder'],
+    handler: (evt, cle) => (cle === 'repair.request.status-changed' ? reparation(evt, cle) : rendezVous(evt, cle)) });
   await consume(channel, { label, exchange: 'autoworld.events', queue: 'ms6.notifications.parts',
     keys: ['PartOrderShipped'], handler: commandeExpediee });
   await consume(channel, { label, exchange: 'autoworld.events', queue: 'ms6.notifications.platform',

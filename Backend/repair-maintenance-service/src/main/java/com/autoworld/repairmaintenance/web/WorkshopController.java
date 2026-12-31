@@ -17,6 +17,12 @@ import com.autoworld.repairmaintenance.service.*;
 @RestController
 @RequestMapping("/api")
 public class WorkshopController {
+    @io.swagger.v3.oas.annotations.Hidden
+    @GetMapping("/internal/notification-owner")
+    public java.util.Map<String, UUID> notificationOwner() {
+        return java.util.Map.of("customerId", CurrentUser.id());
+    }
+
     private final AppointmentService appointments;
     private final RepairRequestRepository requests;
     private final RepairQuoteService quotes;
