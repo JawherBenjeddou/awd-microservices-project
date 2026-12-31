@@ -62,6 +62,19 @@ async function passer(payment, depuis, valeurs) {
   return modifies === 1;
 }
 
+// The booking or the order no longer waits for its payment. Cancelled: the payment is closed.
+// Otherwise it may have been paid a moment ago by another request of the same customer (a double
+// click): true tells the caller to answer with the payment already stored, as it does when the
+// second request is read after the first one has ended.
+async function dejaRegle(payment, annule) {
+  if (annule) {
+    await passer(payment, 'PENDING', { statut: 'CANCELLED' });
+    return false;
+  }
+  await payment.reload();
+  return payment.statut === 'COMPLETED';
+}
+
 function erreur(status, message) {
   return Object.assign(new Error(message), { status });
 }
@@ -116,7 +129,7 @@ async function verifierCommande(payment, authorization) {
   if (order.status >= 500) throw indisponible();
   const statutCommande = order.ok ? (await order.json()).statut : null;
   if (statutCommande !== 'EN_ATTENTE_PAIEMENT') {
-    if (statutCommande === 'ANNULEE') await passer(payment, 'PENDING', { statut: 'CANCELLED' });
+    if (await dejaRegle(payment, statutCommande === 'ANNULEE')) return;
     throw erreur(409, "Cette commande n'attend plus de paiement");
   }
 }
@@ -211,8 +224,7 @@ router.post('/:id/pay', async (req, res) => {
     } else {
       const booking = await lireReservation(payment.reservationId, req.get('Authorization') || '');
       const statutReservation = booking.ok ? (await booking.json()).statut : null;
-      if (statutReservation !== 'EN_ATTENTE_PAIEMENT') {
-        if (statutReservation === 'ANNULEE') await passer(payment, 'PENDING', { statut: 'CANCELLED' });
+      if (statutReservation !== 'EN_ATTENTE_PAIEMENT' && !(await dejaRegle(payment, statutReservation === 'ANNULEE'))) {
         throw erreur(409, "Cette réservation n'attend plus de paiement");
       }
     }
