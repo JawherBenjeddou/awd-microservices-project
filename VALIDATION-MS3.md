@@ -1,5 +1,7 @@
 # Soutenance individuelle de MS3 · Réparation et entretien
 
+> Sur `master`, lancer la plateforme avec les commandes du [README](README.md) : le projet Compose s’appelle `autoworld`, les images se construisent depuis les sources et 22 conteneurs démarrent, sur le port 8080. La préparation ci-dessous est celle de la branche `Réparation_entretien`, avec son projet `autoworld-ms3` et ses images. Le déroulé, `validation-ms3.ps1` et `node scripts/verify.mjs --notifications` valent pour les deux.
+
 ## Préparation
 
 Depuis la racine de Réparation_entretien, dans PowerShell avec Docker Desktop et Node 20 ou plus récent. Le port 18080 évite le conflit avec WSL. Garder cette fenêtre pour la suite.

@@ -48,7 +48,7 @@ Le dossier 6 (Actuator) appelle MS2 directement : il demande le mode B.
 |---|---|---|
 | 2 instances de MS2, 2 Eureka | http://localhost:8761 et http://localhost:8762 | `VEHICLE-RENTAL-SERVICE` : UP (2) |
 | Point d’accès unique | Postman, port 8080 | une requête MS2 par la Gateway |
-| Swagger centralisé | http://localhost:8080/swagger-ui.html | la liste, MS2 et MS6 - Paiements compris |
+| Swagger centralisé | http://localhost:8080/swagger-ui.html | la liste, MS2 et MS6 - Interactions compris |
 | Actuator | http://localhost:8082/actuator/health (mode B) | `UP`, avec `db` et `rentalBooking` |
 | 2 synchrones avec un MS | dossier 1 | publier (MS5), réserver (MS6) |
 | 2 synchrones avec deux MS | dossier 2 | dossier complet, changement de véhicule |
