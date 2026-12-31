@@ -297,10 +297,13 @@ services:
       EUREKA_CLIENT_REGISTRYFETCHINTERVALSECONDS: 3
       SPRING_CLOUD_LOADBALANCER_CACHE_ENABLED: "false"
       # Bound read retries while Eureka removes a stopped replica. Never replay writes.
+      # "series" is empty: a GET is retried when the replica could not be reached, not when a service
+      # answered 5xx. The fallback of the circuit breaker (503) is already sent when the filter sees it,
+      # and retrying it failed with an error in the log.
       SPRING_APPLICATION_JSON: >-
         {"spring.cloud.gateway.server.webflux.httpclient.connect-timeout":1000,
          "spring.cloud.gateway.server.webflux.default-filters":[
-          {"name":"Retry","args":{"retries":"3","methods":"GET","exceptions":"java.io.IOException,java.util.concurrent.TimeoutException"}}]}
+          {"name":"Retry","args":{"retries":"3","methods":"GET","series":"","exceptions":"java.io.IOException,java.util.concurrent.TimeoutException"}}]}
       GATEWAY_LOADBALANCER_RANDOM: ${REPAIR_RANDOM:-false}
       IDENTITY_URL: http://keycloak:8080
       # Requests arrive through Docker's port mapping, not from loopback: without this the Gateway adds
