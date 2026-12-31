@@ -150,4 +150,4 @@ async function consume(channel, { label, exchange, queue, keys, handler }) {
   console.log(`[${label}] ecoute de la queue ${queue} (${exchange} / ${keys.join(', ')})`);
 }
 
-module.exports = { startRabbit, publish, consume };
+module.exports = { startRabbit, publish, consume, settle };

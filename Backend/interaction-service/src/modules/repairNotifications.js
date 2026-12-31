@@ -1,6 +1,7 @@
 const { Router } = require('express');
 const { DataTypes } = require('sequelize');
 const { sequelize } = require('../config/db');
+const { settle } = require('../config/rabbitmq');
 
 const Notification = sequelize.define('RepairNotification', {
   eventId: { type: DataTypes.UUID, primaryKey: true },
@@ -42,7 +43,7 @@ async function setupRepairConsumers(channel) {
         row = notification(msg.fields.routingKey, JSON.parse(msg.content.toString('utf8')));
       } catch (error) {
         console.warn('[notifications] invalid message', queue, error.message);
-        return channel.reject(msg, false);
+        return settle('notifications', queue, () => channel.reject(msg, false));
       }
       try {
         // An acknowledgement can be lost after INSERT. Redelivery must not duplicate the alert.
@@ -50,9 +51,10 @@ async function setupRepairConsumers(channel) {
       } catch (error) {
         console.error('[notifications] storage unavailable', error.name);
         await new Promise(resolve => setTimeout(resolve, 2000));
-        return channel.nack(msg, false, true);
+        return settle('notifications', queue, () => channel.nack(msg, false, true));
       }
-      channel.ack(msg);
+      // The connection may have dropped during the INSERT: RabbitMQ then delivers the message again.
+      settle('notifications', queue, () => channel.ack(msg));
     });
   }
 }

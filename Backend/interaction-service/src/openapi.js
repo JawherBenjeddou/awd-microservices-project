@@ -28,7 +28,7 @@ module.exports = {
       'avis, notifications, signalements, modération et statistiques.',
       'Authorize : coller un jeton d\'accès Keycloak du realm autoworld. La Gateway le valide et transmet à MS6',
       'le profil, le sujet et les rôles de l\'appelant.',
-      'Equipe : Jawher BENJEDDOU (messagerie), Jihen BJAOUI (paiements), Azmi GHABI (avis),',
+      'Equipe : Jawher BENJEDDOU (messagerie), Jihen BJAOUI (paiements), Azmi GHABI (avis et notifications de l\'atelier),',
       'Aziz BARHOUMI (notifications), Nader AYEDI (modération).',
     ].join('\n'),
   },
@@ -39,6 +39,7 @@ module.exports = {
     { name: 'Paiements', description: 'Paiement simulé d\'une réservation de MS2 ou d\'une commande de pièces de MS4' },
     { name: 'Avis', description: 'Avis sur un garage après un rendez-vous terminé de MS3' },
     { name: 'Notifications', description: 'Notifications créées à partir des événements RabbitMQ des autres services' },
+    { name: 'Notifications de l\'atelier', description: 'Événements RabbitMQ de MS3 gardés pour le client : statut d\'une réparation, rappel et annulation d\'un rendez-vous' },
     { name: 'Modération', description: 'Signalement d\'une annonce, décision de l\'administrateur et statistiques' },
   ],
   paths: {
@@ -185,6 +186,15 @@ module.exports = {
         responses: { 200: ok('Notification lue', ref('Notification')), 404: error('Notification introuvable ou d\'un autre utilisateur') },
       },
     },
+    '/api/interactions/notifications': {
+      get: {
+        tags: ['Notifications de l\'atelier'], summary: 'Lister mes notifications de l\'atelier',
+        description: 'MS6 demande à MS3, avec le jeton de l\'appelant, quel client il est : l\'identifiant ne vient jamais de la requête. '
+          + 'Chaque événement de MS3 est enregistré une seule fois, sous son eventId.',
+        responses: { 200: ok('Cinquante notifications les plus récentes', list('NotificationAtelier')),
+          401: { description: 'Jeton refusé par MS3' }, 503: { description: 'MS3 indisponible' } },
+      },
+    },
     '/api/reports': {
       post: {
         tags: ['Modération'], summary: 'Signaler une annonce',
@@ -260,6 +270,13 @@ module.exports = {
         type: 'object',
         properties: { id: { type: 'integer' }, type: { type: 'string', example: 'vente.annonce.vendue' }, titre: { type: 'string' },
           message: { type: 'string' }, ecran: { type: 'string', nullable: true, example: 'Messages' }, lue: { type: 'boolean' }, creeLe: date },
+      },
+      NotificationAtelier: {
+        type: 'object',
+        properties: { eventId: { type: 'string', format: 'uuid' },
+          referenceId: { type: 'string', format: 'uuid', description: 'Demande de réparation ou rendez-vous de MS3' },
+          type: { type: 'string', enum: ['repair.request.status-changed', 'repair.appointment.cancelled', 'repair.appointment.reminder'] },
+          message: { type: 'string' }, createdAt: date },
       },
       Motif: { type: 'string', enum: ['FRAUDE', 'PRIX_ABUSIF', 'CONTENU_INAPPROPRIE', 'DOUBLON', 'VEHICULE_INDISPONIBLE', 'AUTRE'] },
       Signalement: {

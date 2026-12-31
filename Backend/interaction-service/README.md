@@ -13,7 +13,7 @@ use a different technology from the Spring Boot services.
 | Name in Eureka| `INTERACTION-SERVICE`                   |
 | Stack         | Node.js 18+, Express, Sequelize, eureka-js-client, amqplib (RabbitMQ) |
 
-**Status:** the five modules are implemented. Each one has its README:
+**Status:** the five modules are implemented. Each one has its README; the workshop notifications are one file:
 
 | Module | What it does | With |
 |--------|--------------|------|
@@ -22,6 +22,7 @@ use a different technology from the Spring Boot services.
 | [Avis](src/modules/avis/README.md) | Reviews of a garage after a completed repair | MS3 (REST), MS5 (RabbitMQ) |
 | [Notifications](src/modules/notifications/README.md) | One notification per recipient for the events of MS1, MS2, MS3, MS4 and of the moderation | RabbitMQ only |
 | [Modération](src/modules/moderation/README.md) | Reports of listings, decision of the administrator, statistics of the service | MS1 (REST), MS1 and MS4 (RabbitMQ) |
+| Workshop notifications (`src/modules/repairNotifications.js`, Azmi Ghabi) | The events of MS3 kept for its customer: status of a repair, reminder and cancellation of an appointment. Read on `GET /api/interactions/notifications` | MS3 (RabbitMQ, and REST to learn who the caller is) |
 
 MS6 reads no token. Behind the Gateway it trusts three headers, which the Gateway removes from the
 client request and fills from the Keycloak token: `X-Profile-Id`, `X-User-Id` and `X-User-Roles`.
@@ -71,8 +72,8 @@ committed.
 | `RABBITMQ_URL` | `amqp://guest:guest@localhost:5672` | RabbitMQ broker                  |
 | `VEHICLE_SALES_URL` | empty (use Eureka)         | fixed address of MS1, optional       |
 | `PARTS_URL`    | empty (use Eureka)              | fixed address of MS4, optional       |
-| `RENTAL_URL`   | `http://localhost:8082`         | address of MS2 (payment of a booking) |
-| `REPAIR_URL`   | `http://localhost:8083`         | address of MS3 (review of a repair)  |
+| `RENTAL_URL`   | empty (use Eureka)              | fixed address of MS2, optional; from Eureka both instances are used in turn |
+| `REPAIR_URL`   | `http://localhost:8083`         | address of MS3 (review of a repair, owner of the workshop notifications) |
 
 ## Run
 
@@ -93,9 +94,9 @@ exiting.
 npm test       # node --test, no database and no broker needed
 ```
 
-16 tests: who calls according to the Gateway headers (`identity.js`), what a RabbitMQ consumer does
+19 tests: who calls according to the Gateway headers (`identity.js`), what a RabbitMQ consumer does
 with a handled, failed or unreadable message, or when the connection drops before the
-acknowledgement (`rabbitmq.js`), the OpenAPI document compared with the routes Express really
+acknowledgement (`rabbitmq.js`, and the consumer of the workshop notifications), the OpenAPI document compared with the routes Express really
 serves (a route added without its documentation fails the build), and the routing itself: a route
 is answered only as it is written, because the Gateway decides who may call a path and names the
 paths in lower case (`POST /api/payments/5/REFUND` must not reach the refund of MS2 and MS4).
@@ -127,6 +128,7 @@ Both dashboards then show two instances: `interaction-service:8086` and
 | *      | `/api/reviews/...`        | Avis module, see [its README](src/modules/avis/README.md) |
 | *      | `/api/notifications/...`  | Notifications module, see [its README](src/modules/notifications/README.md) |
 | *      | `/api/reports/...`, `/api/admin/stats` | Modération module, see [its README](src/modules/moderation/README.md) |
+| GET    | `/api/interactions/notifications` | Workshop notifications of the caller (MS3 says who the caller is) |
 
 `/health` and `/info` play the role of `/actuator/health` and `/actuator/info`; they are the
 health-check and status-page URLs sent to Eureka.

@@ -24,7 +24,9 @@ Un paiement ne change d'état que s'il a encore celui qui vient d'être lu (`UPD
 
 1. MS6 vérifie que le paiement appartient au profil de l'appelant.
 2. MS6 demande à MS2, avec le jeton du client, que la réservation attend encore son paiement
-   (`GET /api/bookings/{id}`, adresse `RENTAL_URL`). Réservation annulée : `409`, rien n'est débité.
+   (`GET /api/bookings/{id}`). MS2 est trouvé dans Eureka et ses deux instances sont utilisées à tour
+   de rôle : si la première ne répond pas, un second essai atteint l'autre. Réservation annulée :
+   `409`, rien n'est débité.
 3. Le paiement passe à `COMPLETED`, la caution à `BLOQUEE`.
 4. MS6 publie `payment.completed` `{reservationId, paiementId}` sur l'exchange `autoworld.events` ;
    MS2 le consomme et confirme la réservation.
